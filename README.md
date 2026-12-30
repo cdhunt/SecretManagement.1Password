@@ -19,6 +19,19 @@ You also need version 2 of the [1Password CLI](https://developer.1password.com/d
 - Turn on the [1Password app integration](https://developer.1password.com/docs/cli/app-integration/).
 - [Add an account](https://developer.1password.com/docs/cli/reference/management-commands/account#account-add) with your password and Secret Key: `op account add --address my.1password.com --email user@example.org`
 
+### If 1Password asks for approval often
+
+With the app integration, 1Password [asks for approval](https://www.1password.dev/cli/app-integration-security/) in each new terminal, and again after 10 minutes without a command. On Windows, a script that runs in a new PowerShell process also needs its own approval.
+
+You can [sign in with your password](https://www.1password.dev/cli/sign-in-manually) instead. Add the account to the CLI as shown above, and then run this in each session before you use the module:
+
+```powershell
+$env:OP_BIOMETRIC_UNLOCK_ENABLED = 'false'
+Invoke-Expression "$(op signin)"
+```
+
+This session ends after 30 minutes without a command. It is less secure, because other processes of your user may be able to use it. It does not change `UseDesktopApp`, which always asks the app.
+
 ## Register a vault
 
 ```powershell
