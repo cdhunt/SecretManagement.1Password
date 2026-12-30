@@ -32,10 +32,17 @@ Describe 'A 1Password vault in SecretManagement with <Label>' -Tag integration -
     }
 
     AfterAll {
-        # Only items with the random name of this run, and by ID
-        op item list @common --include-archive --format json | ConvertFrom-Json | ForEach-Object { $_ } |
-            Where-Object title -Like "*$run*" | ForEach-Object { op item delete $_.id @common }
         Unregister-SecretVault -Name $vault -ErrorAction SilentlyContinue
+        # Only items with the random name of this run, and by ID. Deleting can fail for a moment after a change, so try again,
+        # and do not hide an item that stays.
+        foreach ($attempt in 1..3) {
+            $list = op item list @common --include-archive --format json
+            if ($LASTEXITCODE -ne 0) { throw "Cannot check that the test items of run $run are deleted." }
+            $left = @($list | ConvertFrom-Json | ForEach-Object { $_ } | Where-Object title -Like "*$run*")
+            if (!$left) { break }
+            if ($attempt -eq 3) { throw "These test items are still in 1Password: $($left.title -join ', ')" }
+            $left | ForEach-Object { op item delete $_.id @common }
+        }
     }
 
     It 'is valid' {
