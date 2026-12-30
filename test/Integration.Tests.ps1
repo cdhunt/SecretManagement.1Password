@@ -78,6 +78,19 @@ Describe 'A 1Password vault in SecretManagement with <Label>' -Tag integration -
         }
     }
 
+    It 'stores and reads a secret without -Vault if it is the default vault' {
+        $previous = Get-SecretVault | Where-Object IsDefault
+        Set-SecretVaultDefault -Name $vault
+        try {
+            Set-Secret -Name "default $run" -Secret 'x' -ErrorAction Stop
+            Get-Field "default $run" password | Should -BeExactly 'x'
+            Get-Secret -Name "default $run" -AsPlainText -ErrorAction Stop | Should -BeExactly 'x'
+        }
+        finally {
+            if ($previous) { Set-SecretVaultDefault -Name $previous.Name } else { Set-SecretVaultDefault -ClearDefault }
+        }
+    }
+
     It 'lists items with metadata' {
         Set-Secret -Vault $vault -Name "listed $run" -Secret 'x' -ErrorAction Stop
         $info = Get-SecretInfo -Vault $vault -Name "listed $run"
