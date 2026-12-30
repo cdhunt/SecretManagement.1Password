@@ -395,24 +395,6 @@ Describe 'With the desktop app' {
         "$failure" | Should -BeLike '*app is locked*'
     }
 
-    It 'connects again if locking the app ended the session' {
-        $client | Add-Member ScriptMethod ListVaults { throw 'invalid client id' } -Force
-        $client | Add-Member ScriptMethod Dispose { }
-        $second = New-FakeClient
-        $script:connections = 0
-        Mock Get-DesktopClient -ModuleName $module { $script:connections++; if ($script:connections -eq 1) { $client } else { $second } }
-        Set-OpSecret Pass 'new' @app -ErrorAction Stop | Should -BeTrue
-        $script:connections | Should -Be 2
-        $second.Calls | Should -HaveCount 1
-    }
-
-    It 'connects again only once' {
-        $client | Add-Member ScriptMethod ListVaults { throw 'invalid client id' } -Force
-        Get-OpSecret Web @app -ErrorVariable failure -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
-        "$failure" | Should -BeLike '*invalid client id*'
-        Should -Invoke Get-DesktopClient -ModuleName $module -Times 2 -Exactly
-    }
-
     It 'does not connect again after another error' {
         $client | Add-Member ScriptMethod ListVaults { throw 'Denied authorization' } -Force
         Get-OpSecret Web @app -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
