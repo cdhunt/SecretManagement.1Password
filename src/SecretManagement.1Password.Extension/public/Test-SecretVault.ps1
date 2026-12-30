@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Checks that the 1Password CLI can read the vault.
+    Checks that the module can read the vault.
 #>
 function Test-SecretVault {
     [CmdletBinding()]
@@ -14,6 +14,17 @@ function Test-SecretVault {
 
     if (!$parameters.AccountName) { Write-Warning 'The 1Password account (AccountName) is missing in the SecretManagement vault parameters.' }
     if (!$parameters.OPVault) { Write-Warning 'The 1Password vault name (OPVault) is missing in the SecretManagement vault parameters.' }
+
+    if (Test-DesktopApp $parameters) {
+        try {
+            $null = Get-DesktopVaultId (Get-DesktopClient $parameters) $parameters
+            return $true
+        }
+        catch {
+            Write-DesktopError 'Cannot read the vault in 1Password' $_
+            return $false
+        }
+    }
 
     # The list of vaults has no filter for a vault, so select only the account
     $account = @(Get-OpVaultArgument @{ AccountName = $parameters.AccountName })

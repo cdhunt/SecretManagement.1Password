@@ -20,18 +20,32 @@ function Set-Secret {
     $category = 'Password'
     if ($Secret -is [pscredential]) {
         $category = 'Login'
-        $values = "username=$($Secret.UserName)", "password=$($Secret.GetNetworkCredential().Password)"
+        # Not GetNetworkCredential().UserName, because that removes a domain
+        $username = $Secret.UserName
+        $password = $Secret.GetNetworkCredential().Password
     }
     elseif ($Secret -is [securestring]) {
-        $values = "password=$([System.Net.NetworkCredential]::new('', $Secret).Password)"
+        $password = [System.Net.NetworkCredential]::new('', $Secret).Password
     }
-    elseif ($Secret -is [string] -or $Secret -is [valuetype]) { $values = "password=$Secret" }
+    elseif ($Secret -is [string] -or $Secret -is [valuetype]) { $password = "$Secret" }
     else {
         $type = if ($null -eq $Secret) { 'null' } else { $Secret.GetType().Name }
         Write-Error "Cannot store '$Name' in 1Password. The type $type is not supported. Use a string, a SecureString or a PSCredential."
         return $false
     }
 
+    if (Test-DesktopApp $parameters) {
+        try {
+            if (Set-DesktopSecret $parameters $Name $category $username $password) { return $true }
+        }
+        catch {
+            Write-DesktopError "Cannot store '$Name' in 1Password" $_
+            return $false
+        }
+        Write-Verbose "Using the 1Password CLI, because changing '$Name' with the desktop app could remove a passkey"
+    }
+
+    $values = @(if ($category -eq 'Login') { "username=$username" }) + "password=$password"
     $target = @(Get-OpVaultArgument $parameters)
     $existing = Invoke-OpCommand (@('item', 'get', $Name) + $target + '--format', 'json')
     if ($existing.ExitCode -eq 0) {

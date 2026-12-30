@@ -4,10 +4,14 @@ These tests use SecretManagement with a real 1Password vault. They are skipped u
   OP_TEST_VAULT      Name or ID of a 1Password vault that is only for tests
   OP_TEST_ACCOUNT    Optional. The account, such as my.1password.com. The default is the first account of op.
 
-Sign in to the 1Password CLI first. ./build.ps1 Integration fails if a test is skipped. The tests delete only the items
+Sign in to the 1Password CLI first. The desktop app must run, with "Integrate with other apps" turned on, and asks for
+approval. ./build.ps1 Integration fails if a test is skipped. The tests delete only the items
 that they create.
 #>
-Describe 'A 1Password vault in SecretManagement' -Tag integration -Skip:(!$env:OP_TEST_VAULT) {
+Describe 'A 1Password vault in SecretManagement with <Label>' -Tag integration -Skip:(!$env:OP_TEST_VAULT) -ForEach @(
+    @{ Label = 'the CLI'; Desktop = $false }
+    @{ Label = 'the desktop app'; Desktop = $true }
+) {
     BeforeAll {
         $run = [guid]::NewGuid().ToString('n').Substring(0, 8)
         $vault = "SecretManagement.1Password test $run"
@@ -24,7 +28,7 @@ Describe 'A 1Password vault in SecretManagement' -Tag integration -Skip:(!$env:O
 
         Import-Module Microsoft.PowerShell.SecretManagement -MinimumVersion 1.1.2
         $manifest = (Resolve-Path "$PSScriptRoot/../publish/SecretManagement.1Password/SecretManagement.1Password.psd1").ProviderPath
-        Register-SecretVault -Name $vault -ModuleName $manifest -VaultParameters @{ AccountName = $account; OPVault = $opVault }
+        Register-SecretVault -Name $vault -ModuleName $manifest -VaultParameters @{ AccountName = $account; OPVault = $opVault; UseDesktopApp = $Desktop }
     }
 
     AfterAll {

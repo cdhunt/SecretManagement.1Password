@@ -132,6 +132,15 @@ Describe 'Get-Secret' {
         (Get-OpSecret Item @vault -AsPlainText).Password | Should -Be 'pa"ss'
     }
 
+    It 'keeps the user name and the one-time password as text in SecretManagement' {
+        # The same check as in SecretManagement, which PowerShell code cannot do because it hides the PSObject
+        Add-Type 'public static class TextCheck { public static bool IsEncrypted(System.Collections.Hashtable table, string key) { return table[key] is string; } }'
+        Mock Invoke-OpCommand -ModuleName $module { New-Item1P $user, $pass, $otp }
+        [TextCheck]::IsEncrypted((Get-OpSecret Item @vault), 'totp') | Should -BeFalse
+        Mock Invoke-OpCommand -ModuleName $module { New-Item1P $user }
+        [TextCheck]::IsEncrypted((Get-OpSecret Item @vault), 'UserName') | Should -BeFalse
+    }
+
     It 'returns nothing if the item does not exist' {
         Mock Invoke-OpCommand -ModuleName $module { New-Result '' $notFound 1 }
         Get-OpSecret Item @vault -ErrorAction Stop | Should -BeNullOrEmpty
@@ -268,6 +277,142 @@ Describe 'Remove-Secret' {
     It 'reports failures' {
         Mock Invoke-OpCommand -ModuleName $module { New-Result '' $notFound 1 }
         { Remove-OpSecret Item @vault -ErrorAction Stop } | Should -Throw "*isn't an item*"
+    }
+}
+
+Describe 'With the desktop app' {
+    BeforeAll {
+        InModuleScope $module { Import-DesktopLibrary }
+        $app = @{ VaultName = 'Registered'; AdditionalParameters = @{ AccountName = 'ABCDEF'; OPVault = 'My Vault'; UseDesktopApp = $true } }
+
+        function New-Field ($Id, $Value, $Code) { [pscustomobject]@{ Id = $Id; Value = $Value; OneTimePassword = $Code } }
+        # Stands in for OnePasswordClient, and records the calls that change something
+        function New-FakeClient {
+            $client = [pscustomobject]@{
+                Calls  = [System.Collections.Generic.List[object]]::new()
+                Vaults = @([pscustomobject]@{ Id = 'v1'; Title = 'My Vault' }, [pscustomobject]@{ Id = 'v2'; Title = 'Other' })
+                Items  = @(
+                    foreach ($entry in @('i1', 'Web', 'Login'), @('i2', 'Pass', 'Password'), @('i3', 'Note', 'SecureNote'), @('i4', 'Twice', 'Login'), @('i5', 'twice', 'Login')) {
+                        [pscustomobject]@{ Id = $entry[0]; Title = $entry[1]; Category = $entry[2]; Urls = @('https://a.example')
+                            CreatedAt = [DateTimeOffset]'2024-01-02T03:04:05Z'; UpdatedAt = [DateTimeOffset]'2024-02-03T04:05:06Z' }
+                    }
+                )
+                Fields = @((New-Field username me), (New-Field password 'pa"ss'), (New-Field code s '012345'))
+            }
+            $client | Add-Member ScriptMethod ListVaults { $this.Vaults }
+            $client | Add-Member ScriptMethod ListItems { param ($Vault, $Archived) if ($Vault -ne 'v1' -or $Archived) { throw 'wrong list' }; $this.Items }
+            $client | Add-Member ScriptMethod GetItem { param ($Vault, $Id)
+                $item = [pscustomobject]@{ Id = $Id; Fields = $this.Fields; Changes = @{} }
+                $item | Add-Member ScriptMethod SetField { param ($Field, $Value, $Type) $this.Changes[$Field] = $Value } -PassThru
+            }
+            $client | Add-Member ScriptMethod CreateItem { param ($Vault, $Category, $Title, $Fields) $this.Calls.Add(@{ Name = 'Create'; Vault = $Vault; Category = $Category; Title = $Title; Fields = $Fields }) }
+            $client | Add-Member ScriptMethod UpdateItem { param ($Item) $this.Calls.Add(@{ Name = 'Update'; Id = $Item.Id; Changes = $Item.Changes }) }
+            $client | Add-Member ScriptMethod ArchiveItem { param ($Vault, $Id) $this.Calls.Add(@{ Name = 'Archive'; Id = $Id }) }
+            $client
+        }
+    }
+
+    BeforeEach {
+        $client = New-FakeClient
+        Mock Get-DesktopClient -ModuleName $module { $client }
+        Mock Invoke-OpCommand -ModuleName $module { throw 'op was used' }
+    }
+
+    It 'uses op if UseDesktopApp is <Label>' -ForEach @{ Label = 'missing'; Value = $null }, @{ Label = 'false'; Value = $false }, @{ Label = 'the text false'; Value = 'false' } {
+        { Get-OpSecret Web Registered -AdditionalParameters @{ OPVault = 'My Vault'; UseDesktopApp = $Value } } | Should -Throw 'op was used'
+        Should -Not -Invoke Get-DesktopClient -ModuleName $module
+    }
+
+    It 'gets a secret with its one-time password' {
+        $secret = Get-OpSecret Web @app
+        $secret.Credentials.UserName | Should -Be 'me'
+        ConvertTo-Plain $secret.Credentials.Password | Should -Be 'pa"ss'
+        $secret.totp | Should -BeExactly '012345'
+    }
+
+    It 'returns nothing if the item does not exist' {
+        Get-OpSecret Missing @app -ErrorAction Stop | Should -BeNullOrEmpty
+    }
+
+    It 'reports an ambiguous name' {
+        { Get-OpSecret Twice @app -ErrorAction Stop } | Should -Throw '*More than one item*'
+    }
+
+    It 'lists logins and passwords with metadata' {
+        $info = @(Get-OpSecretInfo @app)
+        $info.Name | Should -Be 'Web', 'Pass', 'Twice'
+        $info.Type | Should -Be 'PSCredential', 'SecureString', 'PSCredential'
+        $info[0].Metadata.Id | Should -Be 'i1'
+        $info[0].Metadata.Created | Should -Be ([datetime]::new(2024, 1, 2, 3, 4, 5, [DateTimeKind]::Utc))
+        $info[0].Metadata.Urls | Should -Be 'https://a.example'
+    }
+
+    It 'creates a login' {
+        $secure = [System.Net.NetworkCredential]::new('', 'new').SecurePassword
+        Set-OpSecret New ([pscredential]::new('domain\user', $secure)) @app | Should -BeTrue
+        $call = $client.Calls[0]
+        $call.Name, $call.Vault, $call.Category, $call.Title | Should -Be 'Create', 'v1', 'Login', 'New'
+        $call.Fields.Id | Should -Be 'username', 'password'
+        $call.Fields.Value | Should -Be 'domain\user', 'new'
+    }
+
+    It 'changes a password' {
+        Set-OpSecret Pass 'new' @app | Should -BeTrue
+        $client.Calls | Should -HaveCount 1
+        $client.Calls[0].Name, $client.Calls[0].Id, $client.Calls[0].Changes.password | Should -Be 'Update', 'i2', 'new'
+    }
+
+    It 'changes a login with op, because it can have a passkey' {
+        Mock Invoke-OpCommand -ModuleName $module { New-Item1P } -ParameterFilter { $ArgumentList[1] -eq 'get' }
+        Mock Invoke-OpCommand -ModuleName $module { New-Result '{}' } -ParameterFilter { $ArgumentList[1] -eq 'edit' }
+        Set-OpSecret Web 'new' @app | Should -BeTrue
+        $client.Calls | Should -BeNullOrEmpty
+        Should -Invoke Invoke-OpCommand -ModuleName $module -Times 1 -Exactly -ParameterFilter { $ArgumentList[1] -eq 'edit' }
+    }
+
+    It 'archives an item' {
+        Remove-OpSecret Web @app | Should -BeTrue
+        $client.Calls[0].Name, $client.Calls[0].Id | Should -Be 'Archive', 'i1'
+    }
+
+    It 'reports removing an item that does not exist' {
+        { Remove-OpSecret Missing @app -ErrorAction Stop } | Should -Throw '*does not exist*'
+    }
+
+    It 'checks the vault' {
+        Test-OpSecretVault @app | Should -BeTrue
+        Test-OpSecretVault Registered @{ AccountName = 'A'; OPVault = 'None'; UseDesktopApp = $true } -ErrorVariable failure -ErrorAction SilentlyContinue | Should -BeFalse
+        "$failure" | Should -BeLike "*'None' was not found*"
+    }
+
+    It 'needs OPVault' {
+        { Get-OpSecret Web Registered -AdditionalParameters @{ UseDesktopApp = $true } -ErrorAction Stop } | Should -Throw '*also needs OPVault*'
+    }
+
+    It 'reports the reason if the app cannot be reached' {
+        Mock Get-DesktopClient -ModuleName $module { throw [Exception]::new('outer', [Exception]::new('app is locked')) }
+        Get-OpSecret Web @app -ErrorVariable failure -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+        "$failure" | Should -BeLike '*app is locked*'
+    }
+
+    It 'finds the account for <Label>' -ForEach @(
+        @{ Label = 'an address'; Name = 'my.1password.com'; Expected = 'ID1' }
+        @{ Label = 'a full address'; Name = 'https://Team.1password.eu/'; Expected = 'ID2' }
+        @{ Label = 'an ID, without op'; Name = 'ABCDEF'; Expected = 'ABCDEF' }
+        @{ Label = 'a name, without op'; Name = 'My Family'; Expected = 'My Family' }
+    ) {
+        if ($Label -notlike '*without op') {
+            Mock Invoke-OpCommand -ModuleName $module { New-Result '[{ "url": "my.1password.com", "account_uuid": "ID1" }, { "url": "team.1password.eu", "account_uuid": "ID2" }]' }
+        }
+        InModuleScope $module -Parameters @{ Name = $Name } { param ($Name) Resolve-DesktopAccount $Name } | Should -Be $Expected
+    }
+
+    It 'explains <Label>' -ForEach @(
+        @{ Label = 'an unknown address'; Name = 'x.1password.com'; Message = 'Found 0 accounts*' }
+        @{ Label = 'a missing name with two accounts'; Name = ''; Message = 'Found 2 accounts*' }
+    ) {
+        Mock Invoke-OpCommand -ModuleName $module { New-Result '[{ "url": "a.1password.com", "account_uuid": "ID1" }, { "url": "b.1password.com", "account_uuid": "ID2" }]' }
+        { InModuleScope $module -Parameters @{ Name = $Name } { param ($Name) Resolve-DesktopAccount $Name } } | Should -Throw $Message
     }
 }
 

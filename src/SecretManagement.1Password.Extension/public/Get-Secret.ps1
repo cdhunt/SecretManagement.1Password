@@ -19,35 +19,35 @@ function Get-Secret {
     $parameters = Get-VaultParameter $VaultName $AdditionalParameters
     if ($null -eq $parameters) { return }
 
-    $result = Invoke-OpCommand (@('item', 'get', $Name) + @(Get-OpVaultArgument $parameters) + '--format', 'json')
-    if (Test-ItemNotFound $result) {
-        Write-Verbose $result.StdErr
-        return
+    if (Test-DesktopApp $parameters) {
+        try {
+            $client = Get-DesktopClient $parameters
+            $vault = Get-DesktopVaultId $client $parameters
+            $found = Find-DesktopItem $client $vault $Name
+            if (!$found) { return }
+            $fields = $client.GetItem($vault, $found.Id).Fields
+        }
+        catch {
+            Write-DesktopError "Cannot get the secret '$Name' from 1Password" $_
+            return
+        }
+        $totp = $fields | Where-Object OneTimePassword | Select-Object -First 1 -ExpandProperty OneTimePassword
     }
-    if ($result.ExitCode -ne 0) {
-        Write-Error "Cannot get the secret '$Name' from 1Password: $($result.StdErr)"
-        return
+    else {
+        $result = Invoke-OpCommand (@('item', 'get', $Name) + @(Get-OpVaultArgument $parameters) + '--format', 'json')
+        if (Test-ItemNotFound $result) {
+            Write-Verbose $result.StdErr
+            return
+        }
+        if ($result.ExitCode -ne 0) {
+            Write-Error "Cannot get the secret '$Name' from 1Password: $($result.StdErr)"
+            return
+        }
+        $fields = ($result.StdOut | ConvertFrom-Json).fields
+        $totp = $fields | Where-Object type -EQ 'OTP' | Select-Object -First 1 -ExpandProperty totp -ErrorAction Ignore
     }
 
-    $fields = ($result.StdOut | ConvertFrom-Json).fields
     $username = $fields | Where-Object id -EQ 'username' | Select-Object -First 1 -ExpandProperty value -ErrorAction Ignore
     $password = $fields | Where-Object id -EQ 'password' | Select-Object -First 1 -ExpandProperty value -ErrorAction Ignore
-    $totp = $fields | Where-Object type -EQ 'OTP' | Select-Object -First 1 -ExpandProperty totp -ErrorAction Ignore
-
-    if ($username -and !$password) { return @{ UserName = $username } }
-
-    $secure = if ($password) { [System.Net.NetworkCredential]::new('', $password).SecurePassword }
-    if ($AsPlainText) {
-        if (!$totp) { return $password }
-        if ($username) { return @{ UserName = $username; Password = $password; totp = $totp } }
-        return @{ Password = $password; totp = $totp }
-    }
-
-    if ($username) {
-        $credential = [pscredential]::new($username, $secure)
-        if ($totp) { return @{ Credentials = $credential; totp = $totp } }
-        return $credential
-    }
-    if ($totp) { return @{ Password = $secure; totp = $totp } }
-    $secure
+    ConvertTo-Secret -UserName $username -Password $password -Totp $totp -AsPlainText:$AsPlainText
 }

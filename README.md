@@ -34,11 +34,31 @@ Register-SecretVault -Name '1Password: MyVault' -ModuleName SecretManagement.1Pa
 |---|---|
 | `AccountName` | The address that you sign in to, such as `myaccount.1password.com`. Personal accounts normally use `my.1password.com`. The default is the default account of the 1Password CLI. |
 | `OPVault` | The name or ID of the 1Password vault. |
+| `UseDesktopApp` | Set it to `$true` to [use the desktop app](#use-the-desktop-app) instead of the CLI. |
 
-Both are optional, but `Test-SecretVault` warns if one is missing.
+All are optional, but `Test-SecretVault` warns if `AccountName` or `OPVault` is missing.
 
 > [!WARNING]
 > Without `OPVault`, the 1Password CLI searches all vaults of the account. Reading or changing a secret then fails if two vaults have an item with the same name. New items go to the default vault of the 1Password CLI.
+
+### Use the desktop app
+
+This is new, and off by default. The module can connect to the 1Password desktop app directly, without the CLI:
+
+```powershell
+Register-SecretVault -Name '1Password: MyVault' -ModuleName SecretManagement.1Password -VaultParameters @{
+    AccountName   = 'myaccount.1password.com'
+    OPVault       = 'MyVault'
+    UseDesktopApp = $true
+}
+```
+
+- The app must run, with **Settings > Developer > Integrate with other apps** turned on. It asks for your approval.
+- `OPVault` is required.
+- To find the account by its address, the module still needs the CLI. Without the CLI, set `AccountName` to the ID of the account.
+- Changing an existing login still uses the CLI, because the interface of the app does not support passkeys and could remove one.
+- `Get-SecretInfo` does not return `Version` and `AdditionalInformation`.
+- This uses [OnePassword.Desktop](src/SecretManagement.1Password.Extension/lib), an unofficial client that 1Password does not support. An update of the app can break it. It is tested only on Windows.
 
 ## Use it
 
@@ -56,7 +76,7 @@ Remove-Secret -Vault '1Password: MyVault' -Name 'My Login'
 - `Remove-Secret` moves the item to the archive of 1Password.
 
 > [!NOTE]
-> `Set-Secret` passes the secret to the 1Password CLI as a command-line argument. Other processes on the computer can see it while the command runs.
+> With the CLI, `Set-Secret` passes the secret as a command-line argument. Other processes on the computer can see it while the command runs. `UseDesktopApp` avoids this, except when you change an existing login.
 
 ## Build
 
@@ -72,6 +92,8 @@ The module is in `publish/SecretManagement.1Password`. The build needs PowerShel
 $env:OP_TEST_VAULT = 'DevTest'
 ./build.ps1 Build, Integration
 ```
+
+They test both the CLI and the desktop app, so turn on both integrations in the app.
 
 To try a build by hand, register the path of `publish/SecretManagement.1Password/SecretManagement.1Password.psd1` as `ModuleName`. PowerShell [does not reload nested modules](https://github.com/PowerShell/PowerShell/issues/2505#issuecomment-263105859), so start a new session after each change.
 
