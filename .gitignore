@@ -11,3 +11,5 @@
 /publish
 /output
 /testResults.xml
+bin/
+obj/

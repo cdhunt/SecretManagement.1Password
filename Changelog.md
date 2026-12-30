@@ -2,6 +2,10 @@
 
 <!-- The section for the current major.minor version becomes the release notes on the PowerShell Gallery. -->
 
+## 1.2
+
+- Feature: The vault parameter `UseDesktopApp` uses the 1Password desktop app instead of the 1Password CLI. It is off by default. Secrets are then not visible as command-line arguments, except when you change an existing login.
+
 ## 1.1
 
 - Feature: `Get-SecretInfo` returns metadata: the ID, version, dates, URLs and additional information of the item.

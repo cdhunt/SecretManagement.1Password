@@ -15,16 +15,25 @@ function Get-SecretInfo {
     $parameters = Get-VaultParameter $VaultName $AdditionalParameters
     if ($null -eq $parameters) { return }
 
-    $arguments = @('item', 'list') + @(Get-OpVaultArgument $parameters) + '--categories', 'LOGIN,PASSWORD', '--format', 'json'
-    $result = Invoke-OpCommand $arguments
-    if ($result.ExitCode -ne 0) {
-        Write-Error "Cannot list the items in 1Password: $($result.StdErr)"
-        return
+    if (Test-DesktopApp $parameters) {
+        try { $items = @(Get-DesktopItemList $parameters) }
+        catch {
+            Write-DesktopError 'Cannot list the items in 1Password' $_
+            return
+        }
+    }
+    else {
+        $arguments = @('item', 'list') + @(Get-OpVaultArgument $parameters) + '--categories', 'LOGIN,PASSWORD', '--format', 'json'
+        $result = Invoke-OpCommand $arguments
+        if ($result.ExitCode -ne 0) {
+            Write-Error "Cannot list the items in 1Password: $($result.StdErr)"
+            return
+        }
+        # Windows PowerShell writes a JSON array as one object, so assign it before the loop
+        $items = $result.StdOut | ConvertFrom-Json
     }
 
     if (!$Filter) { $Filter = '*' }
-    # Windows PowerShell writes a JSON array as one object, so assign it before the loop
-    $items = $result.StdOut | ConvertFrom-Json
     # SecretManagement does not accept two secrets with the same name, but 1Password does
     $names = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($item in $items) {

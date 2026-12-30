@@ -22,8 +22,17 @@ SecretManagement looks for the five commands in a nested module, `SecretManageme
 
 bob.builder adds load lines only to a root module. Therefore `build.ps1` copies the extension with `Files`, and its `.psm1` loads `public/` and `private/` itself. A new command also needs an entry in `FunctionsToExport` of the extension manifest.
 
+If the vault parameter `UseDesktopApp` is true, the commands use `lib/OnePassword.Desktop.dll` instead of `op`. The functions with `Desktop` in their name throw exceptions, and the commands report them with `Write-DesktopError`. The client is kept for the session, because the app asks for approval again for each new one.
+
+The build gets the DLL from the NuGet package [OnePassword.Desktop](https://github.com/cdhunt/onepassword-sdk-dotnet), which `src/dotnet/dependencies.csproj` names. The package has no license file, so `lib/` has a copy. To use another version, change the project file and update the hashes in `packages.lock.json`:
+
+```powershell
+dotnet restore src/dotnet/dependencies.csproj --force-evaluate -p:RestoreLockedMode=false
+```
+
 Things that are easy to break:
 
+- **Passkeys.** Do not change an existing login with the desktop app. Its interface does not support passkeys and could remove one.
 - **Windows PowerShell 5.1.** Do not use a ternary, `??`, or .NET members that only PowerShell 7 has, such as `ProcessStartInfo.ArgumentList`. `ConvertFrom-Json` returns an array as one object, and dates as strings.
 - **Arguments.** Give `Invoke-OpCommand` plain values. It quotes them.
 - **Names of the commands.** `Get-Secret` also exists in SecretManagement. The unit tests import the extension with the prefix `Op`.
