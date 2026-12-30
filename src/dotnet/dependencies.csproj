@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Only gets the packages. The build copies their DLLs to lib/ of the extension. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <!-- packages.lock.json has a hash of each package, and the build fails if a package differs from it -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode>true</RestoreLockedMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OnePassword.Desktop" Version="[0.1.0]" />
+  </ItemGroup>
+
+</Project>

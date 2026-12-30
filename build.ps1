@@ -41,6 +41,12 @@ Invoke-ModuleBuild $Target @PSBoundParameters -Changelog Changelog.md -Settings 
     Name     = 'SecretManagement.1Password'
     # SecretManagement looks for the commands in a nested module with this name
     Files    = 'src/SecretManagement.1Password.Extension'
+    DotNet   = @{
+        Project     = 'src/dotnet/dependencies.csproj'
+        Destination = 'SecretManagement.1Password.Extension/lib'
+        Include     = 'OnePassword.Desktop.dll'
+        SetVersion  = $false
+    }
     Manifest = @{
         Author               = 'Chris Hunt'
         CompanyName          = 'Chris Hunt'

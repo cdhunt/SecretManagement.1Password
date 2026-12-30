@@ -24,7 +24,11 @@ bob.builder adds load lines only to a root module. Therefore `build.ps1` copies 
 
 If the vault parameter `UseDesktopApp` is true, the commands use `lib/OnePassword.Desktop.dll` instead of `op`. The functions with `Desktop` in their name throw exceptions, and the commands report them with `Write-DesktopError`. The client is kept for the session, because the app asks for approval again for each new one.
 
-The DLL comes from the repository onepassword-sdk-dotnet, commit `997b1fd`, built with `dotnet build src/OnePassword.Desktop -c Release`. When you replace it, update this commit and the license file next to it.
+The build gets the DLL from the NuGet package [OnePassword.Desktop](https://github.com/cdhunt/onepassword-sdk-dotnet), which `src/dotnet/dependencies.csproj` names. The package has no license file, so `lib/` has a copy. To use another version, change the project file and update the hashes in `packages.lock.json`:
+
+```powershell
+dotnet restore src/dotnet/dependencies.csproj --force-evaluate -p:RestoreLockedMode=false
+```
 
 Things that are easy to break:
 

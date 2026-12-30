@@ -58,7 +58,7 @@ Register-SecretVault -Name '1Password: MyVault' -ModuleName SecretManagement.1Pa
 - To find the account by its address, the module still needs the CLI. Without the CLI, set `AccountName` to the ID of the account.
 - Changing an existing login still uses the CLI, because the interface of the app does not support passkeys and could remove one.
 - `Get-SecretInfo` does not return `Version` and `AdditionalInformation`.
-- This uses [OnePassword.Desktop](src/SecretManagement.1Password.Extension/lib), an unofficial client that 1Password does not support. An update of the app can break it. It is tested only on Windows.
+- This uses [OnePassword.Desktop](https://github.com/cdhunt/onepassword-sdk-dotnet), an unofficial client that 1Password does not support. An update of the app can break it. It is tested only on Windows.
 
 ## Use it
 
@@ -84,7 +84,7 @@ Remove-Secret -Vault '1Password: MyVault' -Name 'My Login'
 ./build.ps1 Build, Test
 ```
 
-The module is in `publish/SecretManagement.1Password`. The build needs PowerShell 7.6 or later. `./build.ps1 Test -TestShell powershell` runs the tests in Windows PowerShell 5.1. The build uses [bob.builder](https://github.com/cdhunt/bob/blob/main/builder/readme.md), and installs it if it is missing.
+The module is in `publish/SecretManagement.1Password`. The build needs PowerShell 7.6 or later and the [.NET SDK](https://dotnet.microsoft.com/download) 8.0 or later. `./build.ps1 Test -TestShell powershell` runs the tests in Windows PowerShell 5.1. The build uses [bob.builder](https://github.com/cdhunt/bob/blob/main/builder/readme.md), and installs it if it is missing.
 
 `Test` does not need 1Password. The integration tests create and delete items in a real vault, so use one that is only for tests:
 
