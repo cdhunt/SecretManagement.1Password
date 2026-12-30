@@ -5,6 +5,7 @@
 ## 1.2
 
 - Feature: The vault parameter `UseDesktopApp` uses the 1Password desktop app instead of the 1Password CLI. It is off by default. Secrets are then not visible as command-line arguments, except when you change an existing login.
+- Change: The module uses OnePassword.Desktop 0.1.1, which connects again after the 1Password app was locked. The module no longer does this itself.
 
 ## 1.1
 

@@ -13,9 +13,9 @@
       },
       "OnePassword.Desktop": {
         "type": "Direct",
-        "requested": "[0.1.0, 0.1.0]",
-        "resolved": "0.1.0",
-        "contentHash": "T8xG3+5Ho/Uyu7i9F5eE8+DpkHzD84HUgFyjBYp7RxuG5trA+tMiie5cUc2r1D1wwOw7wvP3kKH5FtURVsauMw=="
+        "requested": "[0.1.1, 0.1.1]",
+        "resolved": "0.1.1",
+        "contentHash": "d44J9lQr8c0Ptpi61kEGZ3It7ddVarEjYw/wyG+i0i7vKzchcIJLrlrq0EGhvtFxu9AWumvWWErXAHl5ePhxHA=="
       },
       "Microsoft.NETCore.Platforms": {
         "type": "Transitive",

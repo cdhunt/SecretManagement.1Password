@@ -34,16 +34,7 @@ function Connect-DesktopVault {
     param ([System.Collections.IDictionary]$VaultParameters)
 
     $client = Get-DesktopClient $VaultParameters
-    try { $vault = Get-DesktopVaultId $client $VaultParameters }
-    catch {
-        # Locking the app ends the session. The app does not report this as an expired session, so the client does not
-        # connect again by itself.
-        if ($_.Exception.GetBaseException().Message -notmatch 'invalid client id') { throw }
-        Clear-DesktopClient
-        $client = Get-DesktopClient $VaultParameters
-        $vault = Get-DesktopVaultId $client $VaultParameters
-    }
-    [pscustomobject]@{ Client = $client; VaultId = $vault }
+    [pscustomobject]@{ Client = $client; VaultId = Get-DesktopVaultId $client $VaultParameters }
 }
 
 # Reports an error of the app. The next command connects again, because the app can have been closed.
