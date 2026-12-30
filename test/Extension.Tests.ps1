@@ -395,6 +395,36 @@ Describe 'With the desktop app' {
         "$failure" | Should -BeLike '*app is locked*'
     }
 
+    It 'connects again if locking the app ended the session' {
+        $client | Add-Member ScriptMethod ListVaults { throw 'invalid client id' } -Force
+        $client | Add-Member ScriptMethod Dispose { }
+        $second = New-FakeClient
+        $script:connections = 0
+        Mock Get-DesktopClient -ModuleName $module { $script:connections++; if ($script:connections -eq 1) { $client } else { $second } }
+        Set-OpSecret Pass 'new' @app -ErrorAction Stop | Should -BeTrue
+        $script:connections | Should -Be 2
+        $second.Calls | Should -HaveCount 1
+    }
+
+    It 'connects again only once' {
+        $client | Add-Member ScriptMethod ListVaults { throw 'invalid client id' } -Force
+        Get-OpSecret Web @app -ErrorVariable failure -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+        "$failure" | Should -BeLike '*invalid client id*'
+        Should -Invoke Get-DesktopClient -ModuleName $module -Times 2 -Exactly
+    }
+
+    It 'does not connect again after another error' {
+        $client | Add-Member ScriptMethod ListVaults { throw 'Denied authorization' } -Force
+        Get-OpSecret Web @app -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+        Should -Invoke Get-DesktopClient -ModuleName $module -Times 1 -Exactly
+    }
+
+    It 'does not blame AccountName if op cannot reach the app' {
+        Mock Invoke-OpCommand -ModuleName $module { New-Result '' 'cannot connect to 1Password app, make sure it is running' 1 }
+        $failure = { InModuleScope $module { Resolve-DesktopAccount 'my.1password.com' } } | Should -Throw '*make sure it is running*' -PassThru
+        "$failure" | Should -Not -BeLike '*Set AccountName*'
+    }
+
     It 'finds the account for <Label>' -ForEach @(
         @{ Label = 'an address'; Name = 'my.1password.com'; Expected = 'ID1' }
         @{ Label = 'a full address'; Name = 'https://Team.1password.eu/'; Expected = 'ID2' }

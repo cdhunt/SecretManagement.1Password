@@ -8,7 +8,7 @@ function Resolve-DesktopAccount {
     $advice = 'Set AccountName to the ID of the account. "op account list" shows it as account_uuid with "--format json".'
     try { $result = Invoke-OpCommand 'account', 'list', '--format', 'json' }
     catch { throw "The 1Password CLI is needed to find the account '$AccountName'. $advice" }
-    if ($result.ExitCode -ne 0) { throw "The 1Password CLI cannot list the accounts: $($result.StdErr) $advice" }
+    if ($result.ExitCode -ne 0) { throw "The 1Password CLI cannot find the account '$AccountName': $($result.StdErr)" }
 
     $accounts = $result.StdOut | ConvertFrom-Json
     $address = $AccountName -replace '^https?://' -replace '/$'

@@ -16,11 +16,10 @@ function Remove-Secret {
 
     if (Test-DesktopApp $parameters) {
         try {
-            $client = Get-DesktopClient $parameters
-            $vault = Get-DesktopVaultId $client $parameters
-            $found = Find-DesktopItem $client $vault $Name
+            $app = Connect-DesktopVault $parameters
+            $found = Find-DesktopItem $app.Client $app.VaultId $Name
             if (!$found) { throw 'The item does not exist.' }
-            $client.ArchiveItem($vault, $found.Id)
+            $app.Client.ArchiveItem($app.VaultId, $found.Id)
             return $true
         }
         catch {

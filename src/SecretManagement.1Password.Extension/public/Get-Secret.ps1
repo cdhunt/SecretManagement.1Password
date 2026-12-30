@@ -21,11 +21,10 @@ function Get-Secret {
 
     if (Test-DesktopApp $parameters) {
         try {
-            $client = Get-DesktopClient $parameters
-            $vault = Get-DesktopVaultId $client $parameters
-            $found = Find-DesktopItem $client $vault $Name
+            $app = Connect-DesktopVault $parameters
+            $found = Find-DesktopItem $app.Client $app.VaultId $Name
             if (!$found) { return }
-            $fields = $client.GetItem($vault, $found.Id).Fields
+            $fields = $app.Client.GetItem($app.VaultId, $found.Id).Fields
         }
         catch {
             Write-DesktopError "Cannot get the secret '$Name' from 1Password" $_

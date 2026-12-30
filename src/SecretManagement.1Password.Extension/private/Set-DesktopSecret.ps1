@@ -12,8 +12,9 @@ function Set-DesktopSecret {
         [string]$Password
     )
 
-    $client = Get-DesktopClient $VaultParameters
-    $vault = Get-DesktopVaultId $client $VaultParameters
+    $app = Connect-DesktopVault $VaultParameters
+    $client = $app.Client
+    $vault = $app.VaultId
     $existing = Find-DesktopItem $client $vault $Name
 
     if (!$existing) {

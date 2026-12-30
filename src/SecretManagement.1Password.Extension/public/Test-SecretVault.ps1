@@ -17,7 +17,7 @@ function Test-SecretVault {
 
     if (Test-DesktopApp $parameters) {
         try {
-            $null = Get-DesktopVaultId (Get-DesktopClient $parameters) $parameters
+            $null = Connect-DesktopVault $parameters
             return $true
         }
         catch {

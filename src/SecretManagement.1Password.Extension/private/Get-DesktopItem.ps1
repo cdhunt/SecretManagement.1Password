@@ -30,8 +30,8 @@ function Find-DesktopItem {
 function Get-DesktopItemList {
     param ([System.Collections.IDictionary]$VaultParameters)
 
-    $client = Get-DesktopClient $VaultParameters
-    foreach ($item in $client.ListItems((Get-DesktopVaultId $client $VaultParameters), $false)) {
+    $app = Connect-DesktopVault $VaultParameters
+    foreach ($item in $app.Client.ListItems($app.VaultId, $false)) {
         if ($item.Category -notin 'Login', 'Password') { continue }
         [pscustomobject]@{
             id         = $item.Id
