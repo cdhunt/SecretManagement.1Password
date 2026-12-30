@@ -1,0 +1,20 @@
+# Changelog
+
+<!-- The section for the current major.minor version becomes the release notes on the PowerShell Gallery. -->
+
+## 1.1
+
+- Feature: `Get-SecretInfo` returns metadata: the ID, version, dates, URLs and additional information of the item.
+- Feature: The module runs `op` instead of `op.exe`, so it can work on Linux and macOS.
+- Change: Errors from the 1Password CLI are no longer hidden. `Set-Secret`, `Get-Secret` and `Get-SecretInfo` report them.
+- Change: `Set-Secret` reports an error for a type that it cannot store, such as a hashtable or a byte array.
+- Change: The manifest requires Microsoft.PowerShell.SecretManagement 1.1.2.
+- Fix: Names and secrets can contain quotes and backslashes.
+- Fix: Names and secrets with characters outside ASCII are read correctly.
+- Fix: No console window opens when the module calls the 1Password CLI.
+- Fix: The `Get-Secret` function of the extension returns the password with `-AsPlainText`, not the user name.
+- Fix: `Test-SecretVault` returns `$false` if there are no vaults.
+
+## 1.0
+
+- Works with version 2 of the 1Password CLI.

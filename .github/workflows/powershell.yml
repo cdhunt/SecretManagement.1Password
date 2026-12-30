@@ -9,6 +9,7 @@ on:
       - 'README.md'
   pull_request:
     branches: [ "main" ]
+  workflow_dispatch: # publishes to the PowerShell Gallery when started from main
 
 permissions:
   contents: read
@@ -23,16 +24,25 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # avoid shallow clone so nbgv can do its work.
+
+      # PSScriptAnalyzer, the builds and the tests install only the modules that are missing, so they also work when the
+      # PowerShell Gallery is down. A change of the key starts with the modules of the latest cache.
+      - name: Cache PowerShell modules
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/share/powershell/Modules
+          key: modules-build-${{ hashFiles('build.ps1') }}
+          restore-keys: modules-build-
 
       - name: Run PSScriptAnalyzer
         uses: microsoft/psscriptanalyzer-action@6b2948b1944407914a58661c49941824d149734f
         with:
           # Check https://github.com/microsoft/action-psscriptanalyzer for more info about the options.
           # The below set up runs PSScriptAnalyzer to your entire repository and runs some basic security rules.
-          path: .\SecretManagement.1Password.Extension
+          path: ./src
           recurse: true
           # Include your own basic security rules. Removing this option will run all the rules
           includeRule: '"PSAvoidGlobalAliases", "PSAvoidUsingConvertToSecureStringWithPlainText"'
@@ -40,19 +50,19 @@ jobs:
 
       # Upload the SARIF file generated in the previous step
       - name: Upload SARIF results file
-        uses: github/codeql-action/upload-sarif@v2
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: results.sarif
 
-      - uses: dotnet/nbgv@1801854259a50d987aaa03b99b28cebf49faa779
+      - uses: dotnet/nbgv@705dad19ab067f12f4e9eeaa60812e01edef5d25 # v0.5.2
         id: nbgv
 
       - name: Build
         shell: pwsh
-        run: ./build.ps1 -Package
+        run: ./build.ps1 Build -Version ${{ steps.nbgv.outputs.VersionMajor }}.${{ steps.nbgv.outputs.VersionMinor }}.${{ steps.nbgv.outputs.BuildNumber }}.${{ steps.nbgv.outputs.VersionRevision }} -Prerelease '${{ steps.nbgv.outputs.PrereleaseVersionNoLeadingHyphen }}'
 
       - name: Store build output
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build
           path: |
@@ -64,19 +74,24 @@ jobs:
       contents: read # for actions/checkout to fetch code
       actions: read # only required for a private repository by github/codeql-action/upload-sarif to get the Action run status
     name: Test PowerShell 7
-    needs: Build
+    needs: build
     runs-on: ubuntu-latest
     container:
-      image: mcr.microsoft.com/powershell:${{ matrix.pwshv }}-ubuntu-22.04
+      # The powershell images stop at 7.5. Each .NET SDK image includes the matching PowerShell.
+      image: mcr.microsoft.com/dotnet/sdk:${{ matrix.sdk }}
     strategy:
       matrix:
-        pwshv: ['7.3','7.4']
+        include:
+          - pwshv: '7.6'
+            sdk: '10.0'
+          - pwshv: '7.7'
+            sdk: '11.0'
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download build output
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: build
           path: publish
@@ -91,9 +106,16 @@ jobs:
         with:
           domain: ${{github.repository_owner}}
 
+      - name: Cache PowerShell modules
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/share/powershell/Modules
+          key: modules-sdk${{ matrix.sdk }}-${{ hashFiles('build.ps1') }}
+          restore-keys: modules-sdk${{ matrix.sdk }}-
+
       - name: Test
         shell: pwsh
-        run: ./build.ps1 -Test
+        run: ./build.ps1 Test -Prebuilt
 
       - name: Publish Results to Testspace
         run: testspace "[v${{ matrix.pwshv }}]testResults.xml"
@@ -105,30 +127,51 @@ jobs:
       contents: read # for actions/checkout to fetch code
       actions: read # only required for a private repository by github/codeql-action/upload-sarif to get the Action run status
     name: Test PowerShell 5
-    needs: Build
+    needs: build
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
             fetch-depth: 0
 
       - name: Download build output
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: build
           path: publish
 
-      - uses: testspace-com/setup-testspace@v1
+      # Testspace is only for reporting, so it must not stop the tests from running.
+      # setup-testspace needs unzip, which the Windows runners do not have, so do the same steps here.
+      - name: Install Testspace
+        continue-on-error: true
+        shell: pwsh
+        env:
+          TESTSPACE_DOMAIN: ${{ github.repository_owner }}.testspace.com
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'testspace.zip'
+          $bin = Join-Path $env:RUNNER_TEMP 'testspace'
+          Invoke-WebRequest https://testspace-client.s3.amazonaws.com/testspace-windows.zip -OutFile $zip
+          Expand-Archive $zip -DestinationPath $bin -Force
+          $bin >> $env:GITHUB_PATH
+          & "$bin/testspace.exe" config url $env:TESTSPACE_DOMAIN
+
+      - name: Cache PowerShell modules
+        uses: actions/cache@v6
         with:
-          domain: ${{github.repository_owner}}
+          path: |
+            ~/Documents/PowerShell/Modules
+            ~/Documents/WindowsPowerShell/Modules
+          key: modules-windows-${{ hashFiles('build.ps1') }}
+          restore-keys: modules-windows-
 
       - name: Test
-        shell: powershell
-        run: ./build.ps1 -Test
+        shell: pwsh
+        run: ./build.ps1 Test -Prebuilt -TestShell powershell
 
       - name: Publish Results to Testspace
         run: testspace "[v5.1]testResults.xml"
         if: always()
+        continue-on-error: true
 
   publish:
     permissions:
@@ -138,19 +181,26 @@ jobs:
     needs: [test7, test5]
     runs-on: ubuntu-latest
     container:
-      image: mcr.microsoft.com/dotnet/sdk:8.0
-    if: github.ref == 'refs/heads/main'
+      image: mcr.microsoft.com/dotnet/sdk:10.0 # bob.builder needs PowerShell 7.6 or later
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download build output
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: build
           path: publish
 
+      - name: Restore PowerShell modules
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.local/share/powershell/Modules
+          key: modules-sdk10.0-${{ hashFiles('build.ps1') }}
+          restore-keys: modules-sdk10.0-
+
       - name: Publish
         shell: pwsh
-        run: ./build.ps1 -Publish
+        run: ./build.ps1 Publish -Prebuilt
         env:
           PSPublishApiKey: ${{ secrets.NUGETAPIKEY }}

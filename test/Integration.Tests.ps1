@@ -1,0 +1,94 @@
+<#
+These tests use SecretManagement with a real 1Password vault. They are skipped unless this variable is set:
+
+  OP_TEST_VAULT      Name or ID of a 1Password vault that is only for tests
+  OP_TEST_ACCOUNT    Optional. The account, such as my.1password.com. The default is the first account of op.
+
+Sign in to the 1Password CLI first. ./build.ps1 Integration fails if a test is skipped. The tests delete only the items
+that they create.
+#>
+Describe 'A 1Password vault in SecretManagement' -Tag integration -Skip:(!$env:OP_TEST_VAULT) {
+    BeforeAll {
+        $run = [guid]::NewGuid().ToString('n').Substring(0, 8)
+        $vault = "SecretManagement.1Password test $run"
+        $opVault = $env:OP_TEST_VAULT
+        $account = $env:OP_TEST_ACCOUNT
+        if (!$account) { $account = (op account list --format json | ConvertFrom-Json | Select-Object -First 1).url }
+        $common = '--account', $account, '--vault', $opVault
+
+        function ConvertTo-Plain ([securestring]$Secure) { [System.Net.NetworkCredential]::new('', $Secure).Password }
+        function Get-Field ([string]$Name, [string]$Field) {
+            $fields = (op item get $Name @common --format json | ConvertFrom-Json).fields
+            ($fields | Where-Object id -EQ $Field).value
+        }
+
+        Import-Module Microsoft.PowerShell.SecretManagement -MinimumVersion 1.1.2
+        $manifest = (Resolve-Path "$PSScriptRoot/../publish/SecretManagement.1Password/SecretManagement.1Password.psd1").ProviderPath
+        Register-SecretVault -Name $vault -ModuleName $manifest -VaultParameters @{ AccountName = $account; OPVault = $opVault }
+    }
+
+    AfterAll {
+        # Only items with the random name of this run, and by ID
+        op item list @common --include-archive --format json | ConvertFrom-Json | ForEach-Object { $_ } |
+            Where-Object title -Like "*$run*" | ForEach-Object { op item delete $_.id @common }
+        Unregister-SecretVault -Name $vault -ErrorAction SilentlyContinue
+    }
+
+    It 'is valid' {
+        Test-SecretVault -Name $vault | Should -BeTrue
+    }
+
+    It 'stores, changes and reads a <Label>' -ForEach @(
+        @{ Label = 'string'; Values = 'first "quoted" value', 'second \ value\' }
+        @{ Label = 'number'; Values = 123456, 654321 }
+    ) {
+        $name = "$Label $run"
+        foreach ($value in $Values) {
+            Set-Secret -Vault $vault -Name $name -Secret $value -ErrorAction Stop
+            Get-Field $name password | Should -BeExactly "$value"
+            Get-Secret -Vault $vault -Name $name -AsPlainText | Should -BeExactly "$value"
+        }
+        Get-Secret -Vault $vault -Name $name | Should -BeOfType securestring
+    }
+
+    It 'stores and reads a SecureString with characters outside ASCII' {
+        $value = "p$([char]0xE4)ss $([char]0x4E2D)"
+        Set-Secret -Vault $vault -Name "secure $run" -Secret ([System.Net.NetworkCredential]::new('', $value).SecurePassword) -ErrorAction Stop
+        Get-Secret -Vault $vault -Name "secure $run" -AsPlainText | Should -BeExactly $value
+    }
+
+    It 'stores, changes and reads a PSCredential' {
+        foreach ($number in 1, 2) {
+            $password = [System.Net.NetworkCredential]::new('', "password $number").SecurePassword
+            Set-Secret -Vault $vault -Name "login $run" -Secret ([pscredential]::new("user $number", $password)) -ErrorAction Stop
+            $secret = Get-Secret -Vault $vault -Name "login $run"
+            $secret.UserName | Should -Be "user $number"
+            ConvertTo-Plain $secret.Password | Should -Be "password $number"
+        }
+    }
+
+    It 'lists items with metadata' {
+        Set-Secret -Vault $vault -Name "listed $run" -Secret 'x' -ErrorAction Stop
+        $info = Get-SecretInfo -Vault $vault -Name "listed $run"
+        $info | Should -HaveCount 1
+        $info.Type | Should -Be 'SecureString'
+        $info.VaultName | Should -Be $vault
+        $info.Metadata['Id'] | Should -Not -BeNullOrEmpty
+        $info.Metadata['Created'] | Should -BeOfType datetime
+        ($info | Get-Secret -AsPlainText) | Should -Be 'x'
+    }
+
+    It 'reads a one-time password' {
+        op item create @common --category=Login "--title=totp $run" username=me password=secret 'code[otp]=otpauth://totp/test:me?secret=JBSWY3DPEHPK3PXP&issuer=test' | Out-Null
+        $secret = Get-Secret -Vault $vault -Name "totp $run"
+        $secret.totp | Should -Match '^\d{6}$'
+        $secret.Credentials.UserName | Should -Be 'me'
+    }
+
+    It 'removes an item' {
+        Set-Secret -Vault $vault -Name "removed $run" -Secret 'x' -ErrorAction Stop
+        Remove-Secret -Vault $vault -Name "removed $run" -ErrorAction Stop
+        Get-SecretInfo -Vault $vault -Name "removed $run" | Should -BeNullOrEmpty
+        { Get-Secret -Vault $vault -Name "removed $run" -ErrorAction Stop } | Should -Throw '*not found*'
+    }
+}
