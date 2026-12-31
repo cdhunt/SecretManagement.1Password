@@ -164,7 +164,7 @@ Describe 'Get-SecretInfo' {
     BeforeAll {
         $list = '[
             { "id": "a1", "title": "First", "version": 3, "category": "LOGIN", "created_at": "2024-01-02T03:04:05Z", "updated_at": "2024-02-03T04:05:06Z",
-              "additional_information": "me", "urls": [{ "primary": true, "href": "https://a.example" }, { "href": "https://b.example" }] },
+              "additional_information": "me", "tags": ["work", "db"], "urls": [{ "primary": true, "href": "https://a.example" }, { "href": "https://b.example" }] },
             { "id": "a2", "title": "FIRST", "category": "PASSWORD" },
             { "id": "a3", "title": "Second", "category": "PASSWORD" }
         ]'
@@ -192,6 +192,25 @@ Describe 'Get-SecretInfo' {
         $metadata.Updated | Should -Be ([datetime]::new(2024, 2, 3, 4, 5, 6, [DateTimeKind]::Utc))
         $metadata.AdditionalInformation | Should -Be 'me'
         $metadata.Urls | Should -Be 'https://a.example', 'https://b.example'
+        $metadata.Tags | Should -Be 'work', 'db'
+    }
+
+    It 'returns notes and custom text fields for an exact name, but no hidden fields' {
+        Mock Invoke-OpCommand -ModuleName $module { New-Result $list } -ParameterFilter { $ArgumentList[1] -eq 'list' }
+        Mock Invoke-OpCommand -ModuleName $module {
+            New-Item1P @{ id = 'notesPlain'; type = 'STRING'; label = 'notesPlain'; value = 'My note' }, @{ id = 'username'; type = 'STRING'; label = 'username'; value = 'me' },
+            @{ id = 'f1'; type = 'STRING'; label = 'Host'; value = 'db01'; section = @{ id = 's1' } }, @{ id = 'f2'; type = 'CONCEALED'; label = 'Key'; value = 'hidden'; section = @{ id = 's1' } },
+            @{ id = 'f3'; type = 'STRING'; label = 'id'; value = 'mine'; section = @{ id = 's1' } }
+        } -ParameterFilter { $ArgumentList[1] -eq 'get' -and $ArgumentList[2] -eq 'a3' }
+        $metadata = (Get-OpSecretInfo @vault -Filter Second).Metadata
+        $metadata.Keys | Sort-Object | Should -Be 'Host', 'Id', 'Notes'
+        $metadata.Notes, $metadata.Host, $metadata.Id | Should -Be 'My note', 'db01', 'a3'
+    }
+
+    It 'does not get each item for a list' {
+        Mock Invoke-OpCommand -ModuleName $module { New-Result $list }
+        $null = Get-OpSecretInfo @vault -Filter 's*'
+        Should -Invoke Invoke-OpCommand -ModuleName $module -Times 1 -Exactly
     }
 
     It 'leaves out metadata that the item does not have' {
@@ -252,22 +271,45 @@ Describe 'Set-Secret' {
         Should -Not -Invoke Invoke-OpCommand -ModuleName $module
     }
 
-    It 'stores the secret and warns about metadata that it cannot store' {
-        Mock Invoke-OpCommand -ModuleName $module { New-Result '{ "id": "i1" }' }
-        Set-OpSecret 'My Item' 'x' @vault -Metadata @{ Tags = 'a'; Host = 'db01'; Id = 'i2' } -WarningVariable warning -WarningAction SilentlyContinue | Should -BeTrue
-        $warning | Should -HaveCount 1
-        "$warning" | Should -BeLike "*'My Item' without: Host, Tags"
-        Should -Invoke Invoke-OpCommand -ModuleName $module -Times 1 -Exactly -ParameterFilter { $ArgumentList[1] -eq 'edit' }
+    It 'stores <Label> as metadata' -ForEach @(
+        @{ Label = 'a website'; Metadata = @{ Urls = 'https://a.example' }; Expected = '--url=https://a.example' }
+        @{ Label = 'tags'; Metadata = @{ Tags = 'a', 'b c' }; Expected = '--tags=a,b c' }
+        @{ Label = 'no tags'; Metadata = @{ Tags = @() }; Expected = '--tags=' }
+        @{ Label = 'notes'; Metadata = @{ Notes = "one`ntwo" }; Expected = "notesPlain=one`ntwo" }
+        @{ Label = 'text'; Metadata = @{ Host = 'a=b.c\d' }; Expected = 'Host[text]=a=b.c\d' }
+        @{ Label = 'a number'; Metadata = @{ Port = 5432 }; Expected = 'Port[text]=5432' }
+        @{ Label = 'a date'; Metadata = @{ Due = [datetime]::new(2026, 1, 2, 3, 4, 5, [DateTimeKind]::Utc) }; Expected = 'Due[text]=2026-01-02T03:04:05.0000000Z' }
+        @{ Label = 'a name with special characters'; Metadata = @{ 'a.b=c\d' = 'x' }; Expected = 'a\.b\=c\\d[text]=x' }
+        @{ Label = 'the name Keys'; Metadata = @{ Keys = 'x' }; Expected = 'Keys[text]=x' }
+    ) {
+        Mock Invoke-OpCommand -ModuleName $module { New-Item1P @{ id = 'f1'; type = 'STRING'; label = 'host'; value = 'old' } } -ParameterFilter { $ArgumentList[1] -eq 'get' }
+        Mock Invoke-OpCommand -ModuleName $module { $script:used = $ArgumentList; New-Result '{}' } -ParameterFilter { $ArgumentList[1] -eq 'edit' }
+        Set-OpSecret Item 'x' @vault -Metadata $Metadata | Should -BeTrue
+        $used[-1] | Should -BeExactly $Expected
+        $used | Should -Contain 'password=x'
     }
 
-    It 'does not warn about <Label>' -ForEach @(
+    It 'does not write metadata with <Label>' -ForEach @(
+        @{ Label = 'two websites'; Metadata = @{ Urls = 'https://a.example', 'https://b.example' }; Message = '*2 addresses*' }
+        @{ Label = 'a comma in a tag'; Metadata = @{ Tags = 'a,b' }; Message = '*comma*' }
+        @{ Label = 'a password'; Metadata = @{ Password = 'x' }; Message = '*standard field*' }
+        @{ Label = 'an option as a name'; Metadata = @{ '--vault' = 'x' }; Message = '*name of a field*' }
+        @{ Label = 'a list in a field'; Metadata = @{ Host = 'a', 'b' }; Message = "*'Host' has the type*" }
+        @{ Label = 'the name of a hidden field'; Metadata = @{ 'api key' = 'x' }; Message = '*not a text field*' }
+    ) {
+        Mock Invoke-OpCommand -ModuleName $module { New-Item1P @{ id = 'f1'; type = 'CONCEALED'; label = 'API key'; value = 'hidden' } }
+        { Set-OpSecret Item 'x' @vault -Metadata $Metadata -ErrorAction Stop } | Should -Throw $Message
+        Should -Not -Invoke Invoke-OpCommand -ModuleName $module -ParameterFilter { $ArgumentList[1] -ne 'get' }
+    }
+
+    It 'ignores <Label>' -ForEach @(
         @{ Label = 'metadata that 1Password sets'; Metadata = @{ Id = 'i1'; Version = 1; Created = [datetime]::UtcNow; Updated = [datetime]::UtcNow; AdditionalInformation = 'me' } }
         @{ Label = 'empty metadata'; Metadata = @{} }
         @{ Label = 'missing metadata'; Metadata = $null }
     ) {
         Mock Invoke-OpCommand -ModuleName $module { New-Result '{ "id": "i1" }' }
-        Set-OpSecret 'My Item' 'x' @vault -Metadata $Metadata -WarningVariable warning | Should -BeTrue
-        $warning | Should -BeNullOrEmpty
+        Set-OpSecret 'My Item' 'x' @vault -Metadata $Metadata | Should -BeTrue
+        Should -Invoke Invoke-OpCommand -ModuleName $module -Times 1 -Exactly -ParameterFilter { $ArgumentList[1] -eq 'edit' -and $ArgumentList[-1] -eq 'password=x' }
     }
 
     It 'does not write if the name is ambiguous' {
@@ -320,11 +362,14 @@ Describe 'With the desktop app' {
             $client | Add-Member ScriptMethod ListVaults { $this.Vaults }
             $client | Add-Member ScriptMethod ListItems { param ($Vault, $Archived) if ($Vault -ne 'v1' -or $Archived) { throw 'wrong list' }; $this.Items }
             $client | Add-Member ScriptMethod GetItem { param ($Vault, $Id)
-                $item = [pscustomobject]@{ Id = $Id; Fields = $this.Fields; Changes = @{} }
+                $item = [pscustomobject]@{ Id = $Id; Fields = $this.Fields; Notes = 'old note'; Changes = @{} }
+                $item | Add-Member ScriptMethod SetTags { param ($Tags) $this.Changes.Tags = $Tags }
+                $item | Add-Member ScriptMethod SetUrls { param ($Urls) $this.Changes.Urls = $Urls }
+                $item | Add-Member ScriptMethod AddField { param ($Field) $this.Changes[$Field.Title] = $Field.Value }
                 $item | Add-Member ScriptMethod SetField { param ($Field, $Value, $Type) $this.Changes[$Field] = $Value } -PassThru
             }
-            $client | Add-Member ScriptMethod CreateItem { param ($Vault, $Category, $Title, $Fields) $this.Calls.Add(@{ Name = 'Create'; Vault = $Vault; Category = $Category; Title = $Title; Fields = $Fields }) }
-            $client | Add-Member ScriptMethod UpdateItem { param ($Item) $this.Calls.Add(@{ Name = 'Update'; Id = $Item.Id; Changes = $Item.Changes }) }
+            $client | Add-Member ScriptMethod CreateItem { param ($Vault, $Item) $this.Calls.Add(@{ Name = 'Create'; Vault = $Vault; Category = $Item.Category; Title = $Item.Title; Fields = $Item.Fields; Item = $Item }) }
+            $client | Add-Member ScriptMethod UpdateItem { param ($Item) $this.Calls.Add(@{ Name = 'Update'; Id = $Item.Id; Changes = $Item.Changes; Notes = $Item.Notes }) }
             $client | Add-Member ScriptMethod ArchiveItem { param ($Vault, $Id) $this.Calls.Add(@{ Name = 'Archive'; Id = $Id }) }
             $client
         }
@@ -386,6 +431,56 @@ Describe 'With the desktop app' {
         Set-OpSecret Web 'new' @app | Should -BeTrue
         $client.Calls | Should -BeNullOrEmpty
         Should -Invoke Invoke-OpCommand -ModuleName $module -Times 1 -Exactly -ParameterFilter { $ArgumentList[1] -eq 'edit' }
+    }
+
+    It 'creates an item with metadata, without op' {
+        Set-OpSecret New 'x' @app -Metadata @{ Urls = 'https://a.example', 'https://b.example'; Tags = 'a,b', 'c'; Notes = 'note'; 'Port [x]' = 5432 } | Should -BeTrue
+        $item = $client.Calls[0].Item
+        $item.Urls | Should -Be 'https://a.example', 'https://b.example'
+        $item.Tags | Should -Be 'a,b', 'c'
+        $item.Notes | Should -Be 'note'
+        $item.Fields.Title | Should -Be 'password', 'Port [x]'
+        $item.Fields[1].Id | Should -Match '^[0-9a-f]{32}$'
+        $item.Fields[1].Value, $item.Fields[1].FieldType, $item.Fields[1].SectionId | Should -Be '5432', 'Text', 'Details'
+    }
+
+    It 'changes only the given metadata, without op' {
+        $client.Fields = @([pscustomobject]@{ Id = 'f1'; Title = 'Host'; FieldType = 'Text'; SectionId = 's1'; Value = 'db01' })
+        Set-OpSecret Pass 'x' @app -Metadata @{ host = 'db02'; Port = 1; Tags = @() } | Should -BeTrue
+        $client.Fields[0].Value | Should -Be 'db02'
+        $call = $client.Calls[0]
+        $call.Changes.Keys | Sort-Object | Should -Be 'password', 'Port', 'Tags'
+        $call.Changes.Tags | Should -BeNullOrEmpty
+        $call.Notes | Should -Be 'old note'
+    }
+
+    It 'does not change <Label> with metadata' -ForEach @(
+        @{ Label = 'a hidden field'; Fields = @(@{ Id = 'f1'; Title = 'Key'; FieldType = 'Concealed'; Value = 's' }); Message = '*not a text field*' }
+        @{ Label = 'an ambiguous field'; Fields = @(@{ Id = 'f1'; Title = 'Key'; FieldType = 'Text'; Value = 'a' }, @{ Id = 'f2'; Title = 'Key'; FieldType = 'Text'; Value = 'b' }); Message = '*more than one field*' }
+    ) {
+        $client.Fields = @($Fields | ForEach-Object { [pscustomobject]$_ })
+        # Write-DesktopError ends the session
+        $client | Add-Member ScriptMethod Dispose { }
+        { Set-OpSecret Pass 'x' @app -Metadata @{ Key = 'new' } -ErrorAction Stop } | Should -Throw $Message
+        $client.Calls | Should -BeNullOrEmpty
+    }
+
+    It 'stores the metadata of an existing login with op' {
+        Mock Invoke-OpCommand -ModuleName $module { New-Item1P } -ParameterFilter { $ArgumentList[1] -eq 'get' }
+        Mock Invoke-OpCommand -ModuleName $module { $script:used = $ArgumentList; New-Result '{}' } -ParameterFilter { $ArgumentList[1] -eq 'edit' }
+        Set-OpSecret Web 'new' @app -Metadata @{ Host = 'db01' } | Should -BeTrue
+        $client.Calls | Should -BeNullOrEmpty
+        $used[-1] | Should -Be 'Host[text]=db01'
+    }
+    It 'returns tags, and for an exact name also notes and custom text fields' {
+        $client.Items[0] | Add-Member Tags @('work')
+        $client.Fields = @(
+            [pscustomobject]@{ Id = 'f1'; Title = 'Host'; FieldType = 'Text'; SectionId = 's1'; Value = 'db01' }
+            [pscustomobject]@{ Id = 'f2'; Title = 'Key'; FieldType = 'Concealed'; SectionId = 's1'; Value = 'hidden' }
+        )
+        $metadata = (Get-OpSecretInfo @app -Filter Web).Metadata
+        $metadata.Tags, $metadata.Host, $metadata.Notes | Should -Be 'work', 'db01', 'old note'
+        $metadata.ContainsKey('Key') | Should -BeFalse
     }
 
     It 'archives an item' {

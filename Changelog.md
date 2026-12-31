@@ -2,6 +2,13 @@
 
 <!-- The section for the current major.minor version becomes the release notes on the PowerShell Gallery. -->
 
+## 1.3
+
+- Feature: `Set-Secret -Metadata` stores a website, tags, notes and custom text fields. Before, it stored only the secret and gave a warning.
+- Feature: `Get-SecretInfo` returns the tags of an item. For an exact name, it also returns the notes and the custom text fields.
+- Feature: With `UseDesktopApp`, an item can have several websites. This uses OnePassword.Desktop 0.2.0.
+- Change: `Set-Secret` reports an error, and does not store the secret, if it cannot store the metadata.
+
 ## 1.2
 
 - Feature: The vault parameter `UseDesktopApp` uses the 1Password desktop app instead of the 1Password CLI. It is off by default. Secrets are then not visible as command-line arguments, except when you change an existing login.
