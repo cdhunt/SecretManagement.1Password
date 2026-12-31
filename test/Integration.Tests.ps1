@@ -104,7 +104,7 @@ Describe 'A 1Password vault in SecretManagement with <Label>' -Tag integration -
 
     It 'stores and changes metadata, and keeps the item' {
         $name = "metadata $run"
-        # op stores only one address
+        # op can only change an item to one address
         $urls = if ($Desktop) { 'https://one.example', 'https://two.example' } else { 'https://one.example' }
         $metadata = @{ Urls = $urls; Tags = 'work', 'db'; Notes = "one`ntwo"; Host = 'db01'; 'a.b=c\d [x] "q"' = 'v=1.2\3' }
         Set-Secret -Vault $vault -Name $name -Secret 'first' -Metadata $metadata -ErrorAction Stop
@@ -122,6 +122,18 @@ Describe 'A 1Password vault in SecretManagement with <Label>' -Tag integration -
 
         $info | Set-Secret -Vault $vault -ErrorAction Stop
         (Get-SecretInfo -Vault $vault -Name $name).Metadata['Host'] | Should -Be 'db01'
+    }
+
+    It 'creates a login with several websites' {
+        $password = [System.Net.NetworkCredential]::new('', "p$([char]0xE4)ss `"q`"").SecurePassword
+        $metadata = @{ Urls = 'https://one.example', 'https://two.example'; Tags = @('a,b'); Notes = 'note'; 'Port [x]' = 1 }
+        Set-Secret -Vault $vault -Name "websites $run" -Secret ([pscredential]::new('domain\me', $password)) -Metadata $metadata -ErrorAction Stop
+        $info = Get-SecretInfo -Vault $vault -Name "websites $run"
+        $info.Type | Should -Be 'PSCredential'
+        foreach ($key in $metadata.Keys) { $info.Metadata[$key] | Should -Be $metadata[$key] -Because $key }
+        $secret = Get-Secret -Vault $vault -Name "websites $run"
+        $secret.UserName | Should -Be 'domain\me'
+        ConvertTo-Plain $secret.Password | Should -BeExactly "p$([char]0xE4)ss `"q`""
     }
 
     It 'stores metadata of a login' {
