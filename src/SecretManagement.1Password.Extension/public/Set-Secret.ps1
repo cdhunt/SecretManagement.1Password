@@ -55,31 +55,25 @@ function Set-Secret {
         Write-Verbose "Using the 1Password CLI, because changing '$Name' with the desktop app could remove a passkey"
     }
 
-    $target = @(Get-OpVaultArgument $parameters)
+    $options = @(Get-OpVaultArgument $parameters) + '--format', 'json'
     try {
-        $fields = @(ConvertTo-DetailArgument $detail)
-        $existing = Find-OpItem $Name $target
-        Assert-TextField $existing $detail
+        $existing = Find-OpItem $Name @(Get-OpVaultArgument $parameters)
+        if ($existing) {
+            Write-Verbose "Changing the item '$Name'"
+            Assert-TextField $existing $detail
+            # Not as JSON, because op would remove a passkey
+            $values = @(if ($category -eq 'Login') { "username=$username" }) + "password=$password" + @(ConvertTo-DetailArgument $detail)
+            $result = Invoke-OpCommand (@('item', 'edit', $existing.id) + $options + $values) -NoInput
+        }
+        else {
+            Write-Verbose "Creating the item '$Name'"
+            $template = ConvertTo-ItemTemplate $Name $category $username $password $detail
+            $result = Invoke-OpCommand (@('item', 'create', '-') + $options) -InputText $template
+        }
+        if ($result.ExitCode -ne 0) { throw $result.StdErr }
     }
     catch {
-        # For example, more than one item has this name
         Write-Error "Cannot store '$Name' in 1Password: $($_.Exception.Message)"
-        return $false
-    }
-
-    $values = @(if ($category -eq 'Login') { "username=$username" }) + "password=$password" + $fields
-    if ($existing) {
-        Write-Verbose "Changing the item '$Name'"
-        $arguments = 'item', 'edit', $existing.id
-    }
-    else {
-        Write-Verbose "Creating the item '$Name'"
-        $arguments = 'item', 'create', "--category=$category", "--title=$Name"
-    }
-
-    $result = Invoke-OpCommand ($arguments + $target + '--format', 'json' + $values)
-    if ($result.ExitCode -ne 0) {
-        Write-Error "Cannot store '$Name' in 1Password: $($result.StdErr)"
         return $false
     }
     $true

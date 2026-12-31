@@ -71,7 +71,7 @@ Register-SecretVault -Name '1Password: MyVault' -ModuleName SecretManagement.1Pa
 - To find the account by its address, the module still needs the CLI. Without the CLI, set `AccountName` to the ID of the account.
 - Changing an existing login still uses the CLI, because the interface of the app does not support passkeys and could remove one.
 - `Get-SecretInfo` does not return `Version` and `AdditionalInformation`.
-- An item can have several websites. The CLI can store only one, also when it changes an existing login.
+- You can give several websites to an existing password item. An existing login can get only one, because the CLI changes it.
 - This uses [OnePassword.Desktop](https://github.com/cdhunt/onepassword-sdk-dotnet), an unofficial client that 1Password does not support. An update of the app can break it. It is tested only on Windows.
 
 ## Use it
@@ -90,7 +90,7 @@ Remove-Secret -Vault '1Password: MyVault' -Name 'My Login'
 - `Remove-Secret` moves the item to the archive of 1Password.
 
 > [!NOTE]
-> With the CLI, `Set-Secret` passes the secret as a command-line argument. Other processes on the computer can see it while the command runs. `UseDesktopApp` avoids this, except when you change an existing login.
+> When `Set-Secret` changes an existing item with the CLI, the secret is a command-line argument. Other processes on the computer can see it while the command runs. `UseDesktopApp` avoids this, except for an existing login. The secret of a new item is never visible in this way.
 
 ### Store more fields
 
@@ -103,14 +103,14 @@ Set-Secret -Vault '1Password: MyVault' -Name 'My Login' -Secret (Get-Credential)
 }
 ```
 
-- `Urls` is the website. It replaces all addresses that the item has. The CLI takes only one, and `UseDesktopApp` takes several.
+- `Urls` is the website. It replaces all addresses that the item has. A new item can have several. The CLI can change an existing item only to one.
 - `Tags` replaces all tags. An empty list, `@()`, removes them.
 - Any other name, such as `Host`, is a custom text field. The value can be text, a number, a date or a boolean.
 - Metadata that you leave out does not change.
 - `Id`, `Version`, `Created`, `Updated` and `AdditionalInformation` are ignored, so you can copy an item with `Get-SecretInfo -Name 'My Login' | Set-Secret -Vault 'Other'`.
 
 > [!WARNING]
-> Do not put secrets in the metadata. It is visible in 1Password and in the output of `Get-SecretInfo`, and the CLI gets it as a command-line argument.
+> Do not put secrets in the metadata. It is visible in 1Password and in the output of `Get-SecretInfo`, and can be a command-line argument of the CLI.
 
 ## Build
 
