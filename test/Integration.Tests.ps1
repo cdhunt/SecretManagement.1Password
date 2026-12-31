@@ -102,20 +102,34 @@ Describe 'A 1Password vault in SecretManagement with <Label>' -Tag integration -
         ($info | Get-Secret -AsPlainText) | Should -Be 'x'
     }
 
-    It 'keeps an existing item if there is metadata' {
+    It 'stores and changes metadata, and keeps the item' {
         $name = "metadata $run"
-        Set-Secret -Vault $vault -Name $name -Secret 'first' -ErrorAction Stop
+        $metadata = @{ Urls = 'https://one.example'; Tags = 'work', 'db'; Notes = "one`ntwo"; Host = 'db01'; 'a.b=c\d [x] "q"' = 'v=1.2\3' }
+        Set-Secret -Vault $vault -Name $name -Secret 'first' -Metadata $metadata -ErrorAction Stop
         $info = Get-SecretInfo -Vault $vault -Name $name
-        Set-Secret -Vault $vault -Name $name -Secret 'second' -Metadata @{ Host = 'db01' } -ErrorAction Stop -WarningVariable warning -WarningAction SilentlyContinue
-        "$warning" | Should -BeLike '*without: Host'
+        foreach ($key in 'Urls', 'Tags', 'Host', 'a.b=c\d [x] "q"') { $info.Metadata[$key] | Should -Be $metadata[$key] -Because $key }
+        Get-Field $name notesPlain | Should -Be $metadata.Notes
+        if (!$Desktop) { $info.Metadata['Notes'] | Should -Be $metadata.Notes }
+
+        # Only the given metadata changes
+        Set-Secret -Vault $vault -Name $name -Secret 'second' -Metadata @{ Host = 'db02' } -ErrorAction Stop
+        $changed = Get-SecretInfo -Vault $vault -Name $name
+        $changed.Metadata['Host'] | Should -Be 'db02'
+        $changed.Metadata['Tags'] | Should -Be 'work', 'db'
+        $changed.Metadata['Id'] | Should -Be $info.Metadata['Id']
         Get-Secret -Vault $vault -Name $name -AsPlainText -ErrorAction Stop | Should -BeExactly 'second'
 
         $info | Set-Secret -Vault $vault -ErrorAction Stop
-        $after = Get-SecretInfo -Vault $vault -Name $name
-        $after | Should -HaveCount 1
-        $after.Metadata['Id'] | Should -Be $info.Metadata['Id']
+        (Get-SecretInfo -Vault $vault -Name $name).Metadata['Host'] | Should -Be 'db01'
     }
 
+    It 'stores metadata of a login' {
+        $password = [System.Net.NetworkCredential]::new('', 'secret').SecurePassword
+        foreach ($value in 'one', 'two') {
+            Set-Secret -Vault $vault -Name "login metadata $run" -Secret ([pscredential]::new('me', $password)) -Metadata @{ Host = $value } -ErrorAction Stop
+            (Get-SecretInfo -Vault $vault -Name "login metadata $run").Metadata['Host'] | Should -Be $value
+        }
+    }
     It 'reads a one-time password' {
         op item create @common --category=Login "--title=totp $run" username=me password=secret 'code[otp]=otpauth://totp/test:me?secret=JBSWY3DPEHPK3PXP&issuer=test' | Out-Null
         $secret = Get-Secret -Vault $vault -Name "totp $run"

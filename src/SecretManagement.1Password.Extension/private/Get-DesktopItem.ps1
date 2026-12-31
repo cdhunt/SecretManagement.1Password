@@ -39,6 +39,7 @@ function Get-DesktopItemList {
             category   = $item.Category
             created_at = $item.CreatedAt.UtcDateTime
             updated_at = $item.UpdatedAt.UtcDateTime
+            tags       = $item.Tags
             urls       = @($item.Urls | ForEach-Object { [pscustomobject]@{ href = $_ } })
         }
     }

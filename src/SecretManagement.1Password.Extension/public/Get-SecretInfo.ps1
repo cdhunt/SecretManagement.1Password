@@ -57,6 +57,12 @@ function Get-SecretInfo {
         if ($item.updated_at) { $metadata.Updated = ([datetime]$item.updated_at).ToUniversalTime() }
         if ($item.additional_information) { $metadata.AdditionalInformation = $item.additional_information }
         if ($item.urls) { $metadata.Urls = [string[]]@($item.urls | ForEach-Object { $_.href }) }
+        if ($item.tags) { $metadata.Tags = [string[]]@($item.tags) }
+        # This needs another call for each item, so only do it for a single one
+        if (![WildcardPattern]::ContainsWildcardCharacters($Filter)) {
+            try { Add-FieldMetadata $metadata $parameters $item.id }
+            catch { Write-Error "Cannot read the fields of '$($item.title)' in 1Password: $($_.Exception.GetBaseException().Message)" }
+        }
 
         # This is the name of the vault in SecretManagement, because the result can be the input of Get-Secret
         [SecretInformation]::new($item.title, $type, $VaultName, $metadata)

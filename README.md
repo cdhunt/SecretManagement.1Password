@@ -70,7 +70,8 @@ Register-SecretVault -Name '1Password: MyVault' -ModuleName SecretManagement.1Pa
 - `OPVault` is required.
 - To find the account by its address, the module still needs the CLI. Without the CLI, set `AccountName` to the ID of the account.
 - Changing an existing login still uses the CLI, because the interface of the app does not support passkeys and could remove one.
-- `Get-SecretInfo` does not return `Version` and `AdditionalInformation`.
+- `Get-SecretInfo` does not return `Version`, `AdditionalInformation` and `Notes`.
+- `Set-Secret -Metadata` needs the CLI too. The app stores the secret, and then the CLI adds the metadata.
 - This uses [OnePassword.Desktop](https://github.com/cdhunt/onepassword-sdk-dotnet), an unofficial client that 1Password does not support. An update of the app can break it. It is tested only on Windows.
 
 ## Use it
@@ -84,12 +85,32 @@ Remove-Secret -Vault '1Password: MyVault' -Name 'My Login'
 
 - A login is a `PSCredential`, and a password is a `SecureString`.
 - If an item has a one-time password, `Get-Secret` returns a hashtable. `totp` has the current code, and `Credentials` or `Password` has the secret.
-- `Set-Secret` stores a string, a `SecureString`, a `PSCredential`, or a value such as a number. It does not store hashtables and byte arrays. It also does not store `-Metadata`, and warns about it.
-- `Get-SecretInfo` lists logins and passwords. If several items have the same name, it lists only the first. The metadata can have `Id`, `Version`, `Created`, `Updated`, `AdditionalInformation` and `Urls`.
+- `Set-Secret` stores a string, a `SecureString`, a `PSCredential`, or a value such as a number. It does not store hashtables and byte arrays.
+- `Get-SecretInfo` lists logins and passwords. If several items have the same name, it lists only the first. The metadata can have `Id`, `Version`, `Created`, `Updated`, `AdditionalInformation`, `Urls` and `Tags`. For an exact name, without wildcards, it also has `Notes` and the custom text fields. It never has hidden fields.
 - `Remove-Secret` moves the item to the archive of 1Password.
 
 > [!NOTE]
 > With the CLI, `Set-Secret` passes the secret as a command-line argument. Other processes on the computer can see it while the command runs. `UseDesktopApp` avoids this, except when you change an existing login.
+
+### Store more fields
+
+```powershell
+Set-Secret -Vault '1Password: MyVault' -Name 'My Login' -Secret (Get-Credential) -Metadata @{
+    Urls  = 'https://example.org'
+    Tags  = 'work', 'db'
+    Notes = 'Main server'
+    Host  = 'db01'
+}
+```
+
+- `Urls` is the website. It takes one address, and replaces all that the item has.
+- `Tags` replaces all tags. An empty list, `@()`, removes them.
+- Any other name, such as `Host`, is a custom text field. The value can be text, a number, a date or a boolean.
+- Metadata that you leave out does not change.
+- `Id`, `Version`, `Created`, `Updated` and `AdditionalInformation` are ignored, so you can copy an item with `Get-SecretInfo -Name 'My Login' | Set-Secret -Vault 'Other'`.
+
+> [!WARNING]
+> Do not put secrets in the metadata. It is visible in 1Password and in the output of `Get-SecretInfo`, and is always a command-line argument.
 
 ## Build
 
