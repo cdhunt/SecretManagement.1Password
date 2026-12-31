@@ -3,6 +3,8 @@ These tests use SecretManagement with a real 1Password vault. They are skipped u
 
   OP_TEST_VAULT      Name or ID of a 1Password vault that is only for tests
   OP_TEST_ACCOUNT    Optional. The account, such as my.1password.com. The default is the first account of op.
+  OP_SERVICE_ACCOUNT_TOKEN
+                     Optional. op uses this service account. The desktop app is then not tested, and does not have to run.
 
 Sign in to the 1Password CLI first. The desktop app must run, with "Integrate with other apps" turned on, and asks for
 approval. ./build.ps1 Integration fails if a test is skipped. The tests delete only the items
@@ -10,15 +12,22 @@ that they create.
 #>
 Describe 'A 1Password vault in SecretManagement with <Label>' -Tag integration -Skip:(!$env:OP_TEST_VAULT) -ForEach @(
     @{ Label = 'the CLI'; Desktop = $false }
-    @{ Label = 'the desktop app'; Desktop = $true }
+    # Left out and not skipped, because a skipped test is a failure
+    if (!$env:OP_SERVICE_ACCOUNT_TOKEN) { @{ Label = 'the desktop app'; Desktop = $true } }
 ) {
     BeforeAll {
         $run = [guid]::NewGuid().ToString('n').Substring(0, 8)
         $vault = "SecretManagement.1Password test $run"
         $opVault = $env:OP_TEST_VAULT
-        $account = $env:OP_TEST_ACCOUNT
-        if (!$account) { $account = (op account list --format json | ConvertFrom-Json | Select-Object -First 1).url }
-        $common = '--account', $account, '--vault', $opVault
+        $common = @('--vault', $opVault)
+        $parameters = @{ OPVault = $opVault; UseDesktopApp = $Desktop }
+        # A service account belongs to one account
+        if (!$env:OP_SERVICE_ACCOUNT_TOKEN) {
+            $account = $env:OP_TEST_ACCOUNT
+            if (!$account) { $account = (op account list --format json | ConvertFrom-Json | Select-Object -First 1).url }
+            $common += '--account', $account
+            $parameters.AccountName = $account
+        }
 
         function ConvertTo-Plain ([securestring]$Secure) { [System.Net.NetworkCredential]::new('', $Secure).Password }
         function Get-Field ([string]$Name, [string]$Field) {
@@ -28,7 +37,7 @@ Describe 'A 1Password vault in SecretManagement with <Label>' -Tag integration -
 
         Import-Module Microsoft.PowerShell.SecretManagement -MinimumVersion 1.1.2
         $manifest = (Resolve-Path "$PSScriptRoot/../publish/SecretManagement.1Password/SecretManagement.1Password.psd1").ProviderPath
-        Register-SecretVault -Name $vault -ModuleName $manifest -VaultParameters @{ AccountName = $account; OPVault = $opVault; UseDesktopApp = $Desktop }
+        Register-SecretVault -Name $vault -ModuleName $manifest -VaultParameters $parameters
     }
 
     AfterAll {
@@ -144,7 +153,21 @@ Describe 'A 1Password vault in SecretManagement with <Label>' -Tag integration -
         }
     }
     It 'reads a one-time password' {
-        op item create @common --category=Login "--title=totp $run" username=me password=secret 'code[otp]=otpauth://totp/test:me?secret=JBSWY3DPEHPK3PXP&issuer=test' | Out-Null
+        # With the helper of the module, because op alone fails if PowerShell has piped input, for example in GitHub Actions
+        $item = @{
+            title    = "totp $run"
+            category = 'LOGIN'
+            fields   = @(
+                @{ id = 'username'; type = 'STRING'; purpose = 'USERNAME'; label = 'username'; value = 'me' }
+                @{ id = 'password'; type = 'CONCEALED'; purpose = 'PASSWORD'; label = 'password'; value = 'secret' }
+                @{ id = 'code'; type = 'OTP'; label = 'code'; value = 'otpauth://totp/test:me?secret=JBSWY3DPEHPK3PXP&issuer=test' }
+            )
+        }
+        $private = "$PSScriptRoot/../publish/SecretManagement.1Password/SecretManagement.1Password.Extension/private"
+        . "$private/ConvertTo-NativeArgument.ps1"
+        . "$private/Invoke-OpCommand.ps1"
+        $result = Invoke-OpCommand (@('item', 'create', '-') + $common) -InputText (ConvertTo-Json $item -Depth 5 -Compress)
+        $result.ExitCode | Should -Be 0 -Because $result.StdErr
         $secret = Get-Secret -Vault $vault -Name "totp $run"
         $secret.totp | Should -Match '^\d{6}$'
         $secret.Credentials.UserName | Should -Be 'me'

@@ -173,6 +173,51 @@ jobs:
         if: always()
         continue-on-error: true
 
+  # Uses a real 1Password vault. GitHub does not give the token to pull requests from forks. A service account can make few
+  # requests per hour and day, so this runs only on main or by hand, and in one version of PowerShell.
+  integration:
+    name: Integration
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: integration
+      cancel-in-progress: false # stopping the tests would leave items in the vault
+    container:
+      image: mcr.microsoft.com/dotnet/sdk:10.0 # bob.builder needs PowerShell 7.6 or later
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download build output
+        uses: actions/download-artifact@v8
+        with:
+          name: build
+          path: publish
+
+      - name: Install tools for the next step, which checks the signature of op
+        run: apt-get update && apt-get install gnupg unzip -y
+
+      - name: Install the 1Password CLI
+        uses: 1Password/install-cli-action@1a3160d5e9de1ae0803eaa08a88746f5ae3daa50 # v4.1.0
+        with:
+          version: 2.44.0
+
+      - name: Restore PowerShell modules
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.local/share/powershell/Modules
+          key: modules-sdk10.0-${{ hashFiles('build.ps1') }}
+          restore-keys: modules-sdk10.0-
+
+      - name: Test
+        shell: pwsh
+        run: ./build.ps1 Integration -Prebuilt
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          OP_TEST_VAULT: DevTest
+
   publish:
     permissions:
       contents: read # for actions/checkout to fetch code

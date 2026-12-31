@@ -51,4 +51,4 @@ Things that are easy to break:
 
 - `version.json` has the major and minor version. [nbgv](https://github.com/dotnet/Nerdbank.GitVersioning) adds the rest from the git history.
 - `Changelog.md` needs a section `## <major>.<minor>` for the current version, or the build fails.
-- `.github/workflows/powershell.yml` builds once, and tests that build on Linux and in Windows PowerShell. Starting the workflow by hand from `main` publishes the module.
+- `.github/workflows/powershell.yml` builds once, and tests that build on Linux and in Windows PowerShell. On `main` it also runs the CLI part of the integration tests, with the service account in the secret `OP_SERVICE_ACCOUNT_TOKEN`. Run the desktop app part yourself. Starting the workflow by hand from `main` publishes the module.
