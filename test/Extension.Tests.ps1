@@ -48,10 +48,15 @@ Describe 'Invoke-OpCommand' {
             [Console]::Out.Write("$([char]0xFC)" + "o" * 100000)
             exit 3'
 
-        function Invoke-Program ([string]$File, [string[]]$Arguments = @()) {
-            InModuleScope $module -Parameters @{ File = $shell; List = $options + '-File', $File + $Arguments } {
-                param ($File, $List)
-                Invoke-OpCommand $List -FilePath $File
+        Set-Content "$TestDrive/input.ps1" '
+            $memory = [IO.MemoryStream]::new()
+            [Console]::OpenStandardInput().CopyTo($memory)
+            [Convert]::ToBase64String($memory.ToArray())'
+
+        function Invoke-Program ([string]$File, [string[]]$Arguments = @(), [hashtable]$More = @{}) {
+            InModuleScope $module -Parameters @{ File = $shell; List = $options + '-File', $File + $Arguments; More = $More } {
+                param ($File, $List, $More)
+                Invoke-OpCommand $List -FilePath $File @More
             }
         }
     }
@@ -64,10 +69,40 @@ Describe 'Invoke-OpCommand' {
         @{ Label = 'a backslash before a quote'; Value = 'a\"b\\"c' }
         @{ Label = 'shell characters'; Value = '$a;`b|c&d%PATH%^''' }
         @{ Label = 'characters outside ASCII'; Value = "p$([char]0xE4)ss $([char]0x4E2D)" }
+        @{ Label = 'exclamation marks'; Value = 'a!PATH!b^!c ^^ !SM1P_ARGUMENTS! !' }
+        @{ Label = 'redirections'; Value = 'a >out.txt <in.txt 2>&1 & exit "&exit' }
+        @{ Label = 'line breaks'; Value = "one`ntwo`r`nthree" }
     ) {
         $result = Invoke-Program "$TestDrive/echo.ps1" $Value, 'last'
-        $lines = $result.StdOut.Trim() -split '\r?\n' | ForEach-Object { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($_)) }
-        $lines | Should -Be $Value, 'last'
+        # The same if PowerShell has piped input, and a shell starts the program
+        Mock Test-InputRedirected -ModuleName $module { $true }
+        $piped = Invoke-Program "$TestDrive/echo.ps1" $Value, 'last' @{ NoInput = $true }
+        foreach ($output in $result.StdOut, $piped.StdOut) {
+            $lines = $output.Trim() -split '\r?\n' | ForEach-Object { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($_)) }
+            $lines | Should -BeExactly $Value, 'last'
+        }
+        Should -Invoke Test-InputRedirected -ModuleName $module -Times 1 -Exactly
+    }
+
+    It 'gives the input to the program unchanged' {
+        $text = "{ `"a`": `"p$([char]0xE4)ss $([char]0x4E2D)`" }" + 'x' * 100000
+        # Windows PowerShell adds a byte order mark if the console uses UTF-8
+        $encoding = [Console]::InputEncoding
+        [Console]::InputEncoding = [Text.Encoding]::UTF8
+        try { $result = Invoke-Program "$TestDrive/input.ps1" -More @{ InputText = $text } }
+        finally { [Console]::InputEncoding = $encoding }
+        [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($result.StdOut)) | Should -BeExactly $text
+    }
+
+    It 'gives no input to the program, and returns its exit code' {
+        Mock Test-InputRedirected -ModuleName $module { $true }
+        (Invoke-Program "$TestDrive/input.ps1" -More @{ NoInput = $true }).StdOut.Trim() | Should -BeNullOrEmpty
+        (Invoke-Program "$TestDrive/output.ps1" -More @{ NoInput = $true }).ExitCode | Should -Be 3
+    }
+
+    It 'explains that the CLI is missing if PowerShell has piped input' {
+        Mock Test-InputRedirected -ModuleName $module { $true }
+        { InModuleScope $module { Invoke-OpCommand 'x' -NoInput -FilePath 'no-such-program' } } | Should -Throw '*Check that it is installed*'
     }
 
     It 'returns both streams, also if they are large, and the exit code' {
@@ -242,18 +277,31 @@ Describe 'Set-Secret' {
     }
 
     It 'creates an item from a <Label>' -ForEach @(
-        @{ Label = 'string'; Expected = '--category=Password', 'password=a "b" c' }
-        @{ Label = 'SecureString'; Expected = '--category=Password', 'password=a "b" c' }
-        @{ Label = 'PSCredential'; Expected = '--category=Login', 'username=some user', 'password=a "b" c' }
-        @{ Label = 'int'; Expected = '--category=Password', 'password=123456' }
-        @{ Label = 'char'; Expected = '--category=Password', 'password=a' }
+        @{ Label = 'string'; Expected = 'PASSWORD', 'password=a "b" c' }
+        @{ Label = 'SecureString'; Expected = 'PASSWORD', 'password=a "b" c' }
+        @{ Label = 'PSCredential'; Expected = 'LOGIN', 'username=some user', 'password=a "b" c' }
+        @{ Label = 'int'; Expected = 'PASSWORD', 'password=123456' }
+        @{ Label = 'char'; Expected = 'PASSWORD', 'password=a' }
     ) {
         Mock Invoke-OpCommand -ModuleName $module { New-Result '' $notFound 1 } -ParameterFilter { $ArgumentList[1] -eq 'get' }
-        Mock Invoke-OpCommand -ModuleName $module { $script:used = $ArgumentList; New-Result '{}' } -ParameterFilter { $ArgumentList[1] -eq 'create' }
+        Mock Invoke-OpCommand -ModuleName $module { $script:used = $ArgumentList; $script:template = $InputText | ConvertFrom-Json; New-Result '{}' } -ParameterFilter { $ArgumentList[1] -eq 'create' }
         Set-OpSecret 'My Item' $secrets[$Label] @vault | Should -BeTrue
-        $used | Should -Contain '--title=My Item'
-        $used | Should -Contain 'My Vault'
-        $used | Where-Object { $_ -match '^(--category|username|password)=' } | Should -Be $Expected
+        # The secret is only in the input
+        $used | Should -Be 'item', 'create', '-', '--account', 'my.1password.com', '--vault', 'My Vault', '--format', 'json'
+        $template.title | Should -Be 'My Item'
+        @($template.category) + @($template.fields | ForEach-Object { "$($_.id)=$($_.value)" }) | Should -Be $Expected
+    }
+
+    It 'creates an item with several websites and tags with a comma' {
+        Mock Invoke-OpCommand -ModuleName $module { New-Result '' $notFound 1 } -ParameterFilter { $ArgumentList[1] -eq 'get' }
+        Mock Invoke-OpCommand -ModuleName $module { $script:template = $InputText | ConvertFrom-Json; New-Result '{}' } -ParameterFilter { $ArgumentList[1] -eq 'create' }
+        $metadata = @{ Urls = 'https://a.example', 'https://b.example'; Tags = @('a,b'); Notes = "one`ntwo"; 'Port [x]' = 5432 }
+        Set-OpSecret 'My Item' 'x' @vault -Metadata $metadata | Should -BeTrue
+        $template.urls.href | Should -Be 'https://a.example', 'https://b.example'
+        $template.urls.primary | Should -Be $true, $false
+        $template.tags | Should -Be 'a,b'
+        $template.fields.value | Should -Be 'x', "one`ntwo", '5432'
+        $template.fields[2].label, $template.fields[2].type, $template.fields[2].section.id | Should -Be 'Port [x]', 'STRING', $template.sections[0].id
     }
 
     It 'changes an existing item by its ID' {

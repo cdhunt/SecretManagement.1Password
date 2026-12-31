@@ -35,6 +35,7 @@ Things that are easy to break:
 - **Passkeys.** Do not change an existing login with the desktop app. Its interface does not support passkeys and could remove one.
 - **Windows PowerShell 5.1.** Do not use a ternary, `??`, or .NET members that only PowerShell 7 has, such as `ProcessStartInfo.ArgumentList`. `ConvertFrom-Json` returns an array as one object, and dates as strings.
 - **Arguments.** Give `Invoke-OpCommand` plain values. It quotes them.
+- **Input.** `op item create` and `op item edit` read an item from their input if it is a pipe, and inherit the pipe of PowerShell. Create items with `-InputText`, and use `-NoInput` for changes. Do not change an item with JSON, because `op` then removes a passkey.
 - **Names of the commands.** `Get-Secret` also exists in SecretManagement. The unit tests import the extension with the prefix `Op`.
 - **Secrets in messages.** Do not write arguments to the verbose or error stream, because they can have a password.
 - **Not found.** `op` has the same exit code for all errors. `Test-ItemNotFound` checks the text.

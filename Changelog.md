@@ -2,6 +2,12 @@
 
 <!-- The section for the current major.minor version becomes the release notes on the PowerShell Gallery. -->
 
+## 1.4
+
+- Feature: A new secret is no longer a command-line argument of the 1Password CLI. This is still necessary to change an existing item.
+- Feature: A new item can have several websites, and tags with a comma, also with the CLI.
+- Fix: `Set-Secret` works with the CLI if PowerShell has piped input, for example in GitHub Actions. Before, it failed with "invalid JSON in piped input".
+
 ## 1.3
 
 - Feature: `Set-Secret -Metadata` stores a website, tags, notes and custom text fields. Before, it stored only the secret and gave a warning.
