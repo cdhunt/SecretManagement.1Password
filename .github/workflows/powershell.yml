@@ -174,11 +174,11 @@ jobs:
         continue-on-error: true
 
   # Uses a real 1Password vault. GitHub does not give the token to pull requests from forks. A service account can make few
-  # requests per hour and day, so this runs only on main or by hand, and in one version of PowerShell.
+  # requests per hour and day, so this runs in one version of PowerShell, and not again when main is published.
   integration:
     name: Integration
     needs: build
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
