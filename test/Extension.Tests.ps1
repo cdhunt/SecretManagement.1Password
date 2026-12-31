@@ -252,6 +252,24 @@ Describe 'Set-Secret' {
         Should -Not -Invoke Invoke-OpCommand -ModuleName $module
     }
 
+    It 'stores the secret and warns about metadata that it cannot store' {
+        Mock Invoke-OpCommand -ModuleName $module { New-Result '{ "id": "i1" }' }
+        Set-OpSecret 'My Item' 'x' @vault -Metadata @{ Tags = 'a'; Host = 'db01'; Id = 'i2' } -WarningVariable warning -WarningAction SilentlyContinue | Should -BeTrue
+        $warning | Should -HaveCount 1
+        "$warning" | Should -BeLike "*'My Item' without: Host, Tags"
+        Should -Invoke Invoke-OpCommand -ModuleName $module -Times 1 -Exactly -ParameterFilter { $ArgumentList[1] -eq 'edit' }
+    }
+
+    It 'does not warn about <Label>' -ForEach @(
+        @{ Label = 'metadata that 1Password sets'; Metadata = @{ Id = 'i1'; Version = 1; Created = [datetime]::UtcNow; Updated = [datetime]::UtcNow; AdditionalInformation = 'me' } }
+        @{ Label = 'empty metadata'; Metadata = @{} }
+        @{ Label = 'missing metadata'; Metadata = $null }
+    ) {
+        Mock Invoke-OpCommand -ModuleName $module { New-Result '{ "id": "i1" }' }
+        Set-OpSecret 'My Item' 'x' @vault -Metadata $Metadata -WarningVariable warning | Should -BeTrue
+        $warning | Should -BeNullOrEmpty
+    }
+
     It 'does not write if the name is ambiguous' {
         Mock Invoke-OpCommand -ModuleName $module { New-Result '' 'More than one item matches "Item".' 1 }
         { Set-OpSecret Item 'x' @vault -ErrorAction Stop } | Should -Throw '*More than one item*'

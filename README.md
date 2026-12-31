@@ -84,7 +84,7 @@ Remove-Secret -Vault '1Password: MyVault' -Name 'My Login'
 
 - A login is a `PSCredential`, and a password is a `SecureString`.
 - If an item has a one-time password, `Get-Secret` returns a hashtable. `totp` has the current code, and `Credentials` or `Password` has the secret.
-- `Set-Secret` stores a string, a `SecureString`, a `PSCredential`, or a value such as a number. It does not store hashtables and byte arrays.
+- `Set-Secret` stores a string, a `SecureString`, a `PSCredential`, or a value such as a number. It does not store hashtables and byte arrays. It also does not store `-Metadata`, and warns about it.
 - `Get-SecretInfo` lists logins and passwords. If several items have the same name, it lists only the first. The metadata can have `Id`, `Version`, `Created`, `Updated`, `AdditionalInformation` and `Urls`.
 - `Remove-Secret` moves the item to the archive of 1Password.
 

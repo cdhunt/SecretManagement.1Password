@@ -11,7 +11,10 @@ function Set-Secret {
         [string]$Name,
         [object]$Secret,
         [string]$VaultName,
-        [hashtable]$AdditionalParameters
+        [hashtable]$AdditionalParameters,
+
+        # Without this parameter, SecretManagement removes the item again if there is metadata, also an item that existed before
+        [hashtable]$Metadata
     )
 
     $parameters = Get-VaultParameter $VaultName $AdditionalParameters
@@ -33,6 +36,10 @@ function Set-Secret {
         Write-Error "Cannot store '$Name' in 1Password. The type $type is not supported. Use a string, a SecureString or a PSCredential."
         return $false
     }
+
+    # 1Password sets these itself. A SecretInformation from Get-SecretInfo has them.
+    $lost = @($Metadata.Keys | Where-Object { $_ -notin 'Id', 'Version', 'Created', 'Updated', 'AdditionalInformation' } | Sort-Object)
+    if ($lost) { Write-Warning "This module cannot store metadata in 1Password. It stores '$Name' without: $($lost -join ', ')" }
 
     if (Test-DesktopApp $parameters) {
         try {
