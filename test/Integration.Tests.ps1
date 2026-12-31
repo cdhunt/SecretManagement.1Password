@@ -104,12 +104,13 @@ Describe 'A 1Password vault in SecretManagement with <Label>' -Tag integration -
 
     It 'stores and changes metadata, and keeps the item' {
         $name = "metadata $run"
-        $metadata = @{ Urls = 'https://one.example'; Tags = 'work', 'db'; Notes = "one`ntwo"; Host = 'db01'; 'a.b=c\d [x] "q"' = 'v=1.2\3' }
+        # op stores only one address
+        $urls = if ($Desktop) { 'https://one.example', 'https://two.example' } else { 'https://one.example' }
+        $metadata = @{ Urls = $urls; Tags = 'work', 'db'; Notes = "one`ntwo"; Host = 'db01'; 'a.b=c\d [x] "q"' = 'v=1.2\3' }
         Set-Secret -Vault $vault -Name $name -Secret 'first' -Metadata $metadata -ErrorAction Stop
         $info = Get-SecretInfo -Vault $vault -Name $name
-        foreach ($key in 'Urls', 'Tags', 'Host', 'a.b=c\d [x] "q"') { $info.Metadata[$key] | Should -Be $metadata[$key] -Because $key }
+        foreach ($key in 'Urls', 'Tags', 'Notes', 'Host', 'a.b=c\d [x] "q"') { $info.Metadata[$key] | Should -Be $metadata[$key] -Because $key }
         Get-Field $name notesPlain | Should -Be $metadata.Notes
-        if (!$Desktop) { $info.Metadata['Notes'] | Should -Be $metadata.Notes }
 
         # Only the given metadata changes
         Set-Secret -Vault $vault -Name $name -Secret 'second' -Metadata @{ Host = 'db02' } -ErrorAction Stop

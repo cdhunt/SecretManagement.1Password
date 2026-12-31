@@ -6,6 +6,7 @@
 
 - Feature: `Set-Secret -Metadata` stores a website, tags, notes and custom text fields. Before, it stored only the secret and gave a warning.
 - Feature: `Get-SecretInfo` returns the tags of an item. For an exact name, it also returns the notes and the custom text fields.
+- Feature: With `UseDesktopApp`, an item can have several websites. This uses OnePassword.Desktop 0.2.0.
 - Change: `Set-Secret` reports an error, and does not store the secret, if it cannot store the metadata.
 
 ## 1.2

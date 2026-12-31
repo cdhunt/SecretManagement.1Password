@@ -38,45 +38,33 @@ function Set-Secret {
         return $false
     }
 
-    $desktop = Test-DesktopApp $parameters
-    $target = @(Get-OpVaultArgument $parameters)
-    try {
-        $fields = @(ConvertTo-MetadataArgument $Metadata)
-        # The app needs op only for metadata
-        if (!$desktop -or $fields) {
-            $existing = Find-OpItem $Name $target
-            Assert-TextField $existing $Metadata
-        }
-    }
+    try { $detail = ConvertTo-ItemDetail $Metadata }
     catch {
         Write-Error "Cannot store '$Name' in 1Password: $($_.Exception.Message)"
         return $false
     }
 
-    if ($desktop) {
-        try { $stored = Set-DesktopSecret $parameters $Name $category $username $password }
+    if (Test-DesktopApp $parameters) {
+        try {
+            if (Set-DesktopSecret $parameters $Name $category $username $password $detail) { return $true }
+        }
         catch {
             Write-DesktopError "Cannot store '$Name' in 1Password" $_
             return $false
         }
-        if ($stored) {
-            if (!$fields) { return $true }
-            # The secret is stored, so these arguments do not have it
-            $id = if ($existing) { $existing.id } else { $Name }
-            $result = Invoke-OpCommand (@('item', 'edit', $id) + $target + '--format', 'json' + $fields)
-            if ($result.ExitCode -eq 0) { return $true }
-            Write-Error "Stored the secret '$Name' in 1Password, but not its metadata: $($result.StdErr)"
-            return $false
-        }
-
         Write-Verbose "Using the 1Password CLI, because changing '$Name' with the desktop app could remove a passkey"
-        if (!$fields) {
-            try { $existing = Find-OpItem $Name $target }
-            catch {
-                Write-Error "Cannot store '$Name' in 1Password: $($_.Exception.Message)"
-                return $false
-            }
-        }
+    }
+
+    $target = @(Get-OpVaultArgument $parameters)
+    try {
+        $fields = @(ConvertTo-DetailArgument $detail)
+        $existing = Find-OpItem $Name $target
+        Assert-TextField $existing $detail
+    }
+    catch {
+        # For example, more than one item has this name
+        Write-Error "Cannot store '$Name' in 1Password: $($_.Exception.Message)"
+        return $false
     }
 
     $values = @(if ($category -eq 'Login') { "username=$username" }) + "password=$password" + $fields

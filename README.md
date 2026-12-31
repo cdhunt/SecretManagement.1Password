@@ -70,8 +70,8 @@ Register-SecretVault -Name '1Password: MyVault' -ModuleName SecretManagement.1Pa
 - `OPVault` is required.
 - To find the account by its address, the module still needs the CLI. Without the CLI, set `AccountName` to the ID of the account.
 - Changing an existing login still uses the CLI, because the interface of the app does not support passkeys and could remove one.
-- `Get-SecretInfo` does not return `Version`, `AdditionalInformation` and `Notes`.
-- `Set-Secret -Metadata` needs the CLI too. The app stores the secret, and then the CLI adds the metadata.
+- `Get-SecretInfo` does not return `Version` and `AdditionalInformation`.
+- An item can have several websites. The CLI can store only one, also when it changes an existing login.
 - This uses [OnePassword.Desktop](https://github.com/cdhunt/onepassword-sdk-dotnet), an unofficial client that 1Password does not support. An update of the app can break it. It is tested only on Windows.
 
 ## Use it
@@ -103,14 +103,14 @@ Set-Secret -Vault '1Password: MyVault' -Name 'My Login' -Secret (Get-Credential)
 }
 ```
 
-- `Urls` is the website. It takes one address, and replaces all that the item has.
+- `Urls` is the website. It replaces all addresses that the item has. The CLI takes only one, and `UseDesktopApp` takes several.
 - `Tags` replaces all tags. An empty list, `@()`, removes them.
 - Any other name, such as `Host`, is a custom text field. The value can be text, a number, a date or a boolean.
 - Metadata that you leave out does not change.
 - `Id`, `Version`, `Created`, `Updated` and `AdditionalInformation` are ignored, so you can copy an item with `Get-SecretInfo -Name 'My Login' | Set-Secret -Vault 'Other'`.
 
 > [!WARNING]
-> Do not put secrets in the metadata. It is visible in 1Password and in the output of `Get-SecretInfo`, and is always a command-line argument.
+> Do not put secrets in the metadata. It is visible in 1Password and in the output of `Get-SecretInfo`, and the CLI gets it as a command-line argument.
 
 ## Build
 
