@@ -102,6 +102,20 @@ Describe 'A 1Password vault in SecretManagement with <Label>' -Tag integration -
         ($info | Get-Secret -AsPlainText) | Should -Be 'x'
     }
 
+    It 'keeps an existing item if there is metadata' {
+        $name = "metadata $run"
+        Set-Secret -Vault $vault -Name $name -Secret 'first' -ErrorAction Stop
+        $info = Get-SecretInfo -Vault $vault -Name $name
+        Set-Secret -Vault $vault -Name $name -Secret 'second' -Metadata @{ Host = 'db01' } -ErrorAction Stop -WarningVariable warning -WarningAction SilentlyContinue
+        "$warning" | Should -BeLike '*without: Host'
+        Get-Secret -Vault $vault -Name $name -AsPlainText -ErrorAction Stop | Should -BeExactly 'second'
+
+        $info | Set-Secret -Vault $vault -ErrorAction Stop
+        $after = Get-SecretInfo -Vault $vault -Name $name
+        $after | Should -HaveCount 1
+        $after.Metadata['Id'] | Should -Be $info.Metadata['Id']
+    }
+
     It 'reads a one-time password' {
         op item create @common --category=Login "--title=totp $run" username=me password=secret 'code[otp]=otpauth://totp/test:me?secret=JBSWY3DPEHPK3PXP&issuer=test' | Out-Null
         $secret = Get-Secret -Vault $vault -Name "totp $run"
