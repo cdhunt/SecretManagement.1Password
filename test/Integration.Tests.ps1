@@ -153,7 +153,21 @@ Describe 'A 1Password vault in SecretManagement with <Label>' -Tag integration -
         }
     }
     It 'reads a one-time password' {
-        op item create @common --category=Login "--title=totp $run" username=me password=secret 'code[otp]=otpauth://totp/test:me?secret=JBSWY3DPEHPK3PXP&issuer=test' | Out-Null
+        # With the helper of the module, because op alone fails if PowerShell has piped input, for example in GitHub Actions
+        $item = @{
+            title    = "totp $run"
+            category = 'LOGIN'
+            fields   = @(
+                @{ id = 'username'; type = 'STRING'; purpose = 'USERNAME'; label = 'username'; value = 'me' }
+                @{ id = 'password'; type = 'CONCEALED'; purpose = 'PASSWORD'; label = 'password'; value = 'secret' }
+                @{ id = 'code'; type = 'OTP'; label = 'code'; value = 'otpauth://totp/test:me?secret=JBSWY3DPEHPK3PXP&issuer=test' }
+            )
+        }
+        $private = "$PSScriptRoot/../publish/SecretManagement.1Password/SecretManagement.1Password.Extension/private"
+        . "$private/ConvertTo-NativeArgument.ps1"
+        . "$private/Invoke-OpCommand.ps1"
+        $result = Invoke-OpCommand (@('item', 'create', '-') + $common) -InputText (ConvertTo-Json $item -Depth 5 -Compress)
+        $result.ExitCode | Should -Be 0 -Because $result.StdErr
         $secret = Get-Secret -Vault $vault -Name "totp $run"
         $secret.totp | Should -Match '^\d{6}$'
         $secret.Credentials.UserName | Should -Be 'me'
